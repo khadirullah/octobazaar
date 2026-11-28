@@ -353,7 +353,7 @@ function ReturnHistory({ order }) {
           before you decide.
         </p>
       )}
-      <table>
+      <table className="stack-on-phone">
         <thead>
           <tr>
             <th>Asked</th>
@@ -366,15 +366,15 @@ function ReturnHistory({ order }) {
         <tbody>
           {requests.map((request) => (
             <tr key={request.id}>
-              <td className="nowrap">{formatDateTime(request.requestedAt)}</td>
-              <td>{request.reason}</td>
-              <td>
+              <td className="nowrap" data-label="Asked">{formatDateTime(request.requestedAt)}</td>
+              <td className="long-text" data-label="Customer's reason">{request.reason}</td>
+              <td data-label="Decision">
                 <span className={`badge badge-${returnRequestTone(request.status)}`}>
                   {returnRequestStatusLabel(request.status)}
                 </span>
               </td>
-              <td className="nowrap">{request.decidedAt ? formatDateTime(request.decidedAt) : 'Not yet'}</td>
-              <td>{request.rejectionReason || ''}</td>
+              <td className="nowrap" data-label="Decided">{request.decidedAt ? formatDateTime(request.decidedAt) : 'Not yet'}</td>
+              <td className="long-text" data-label="Why it was rejected">{request.rejectionReason || ''}</td>
             </tr>
           ))}
         </tbody>
@@ -542,7 +542,7 @@ export function OrderDetailPage() {
 
           <section className="panel table-scroll">
             <h2>Items</h2>
-            <table>
+            <table className="stack-on-phone">
               <thead>
                 <tr>
                   <th>Product</th>
@@ -554,13 +554,13 @@ export function OrderDetailPage() {
               <tbody>
                 {order.items.map((item) => (
                   <tr key={item.productId}>
-                    <td>
+                    <td className="long-text" data-label="Product">
                       {item.name}
                       <div className="muted small mono">{item.productId}</div>
                     </td>
-                    <td className="number">{item.quantity}</td>
-                    <td className="number">{formatRupees(item.unitPricePaise)}</td>
-                    <td className="number">{formatRupees(item.lineTotalPaise)}</td>
+                    <td className="number" data-label="Qty">{item.quantity}</td>
+                    <td className="number" data-label="Unit price">{formatRupees(item.unitPricePaise)}</td>
+                    <td className="number" data-label="Line total">{formatRupees(item.lineTotalPaise)}</td>
                   </tr>
                 ))}
               </tbody>

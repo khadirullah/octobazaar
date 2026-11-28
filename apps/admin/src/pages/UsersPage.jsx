@@ -132,7 +132,7 @@ export function UsersPage() {
         <form className="search search-light" role="search" onSubmit={search}>
           <input
             type="search"
-            placeholder="Search by name, email or phone"
+            placeholder="Name, email or phone"
             aria-label="Search users"
             value={typed}
             onChange={(event) => setTyped(event.target.value)}
@@ -147,7 +147,7 @@ export function UsersPage() {
       {!result && !error && <Loading text="Loading users…" />}
       {result && (
         <div className="panel table-scroll">
-          <table>
+          <table className="stack-on-phone users-table">
             <thead>
               <tr>
                 <th>Name</th>
@@ -163,24 +163,27 @@ export function UsersPage() {
             </thead>
             <tbody>
               {result.items.map((user) => (
-                <tr key={user.id}>
-                  <td>
-                    {user.name}
-                    <div className="muted small">Id {user.id}</div>
-                  </td>
-                  <td>{user.email}</td>
-                  <td>{user.phone}</td>
-                  <td>
-                    <span className={`badge ${user.role === 'admin' ? 'badge-waiting' : 'badge-neutral'}`}>{user.role}</span>
-                  </td>
-                  <td>{user.emailVerified ? 'Yes' : 'No'}</td>
-                  <td className="nowrap">{formatDate(user.createdAt)}</td>
-                  <td>
-                    {user.role !== 'admin' && user.id !== me.id && (
-                      <MakeAdminButton user={user} onDone={replaceUser} />
-                    )}
-                  </td>
-                </tr>
+                <Fragment key={user.id}>
+                  <tr>
+                    <td className="long-text" data-label="Name">
+                      {user.name}
+                      <div className="muted small">Id {user.id}</div>
+                    </td>
+                    <td className="long-text" data-label="Email">{user.email}</td>
+                    <td data-label="Phone">{user.phone}</td>
+                    <td data-label="Role">
+                      <span className={`badge ${user.role === 'admin' ? 'badge-waiting' : 'badge-neutral'}`}>{user.role}</span>
+                    </td>
+                    <td data-label="Email verified">{user.emailVerified ? 'Yes' : 'No'}</td>
+                    <td className="nowrap" data-label="Joined">{formatDate(user.createdAt)}</td>
+                    <td data-label="">
+                      {user.role !== 'admin' && user.id !== me.id && (
+                        <MakeAdminButton user={user} onStart={() => setRowMessage(null)} onDone={replaceUser} />
+                      )}
+                    </td>
+                  </tr>
+                  {rowMessage?.id === user.id && <RowMessage columns={7} message={rowMessage.text} />}
+                </Fragment>
               ))}
             </tbody>
           </table>

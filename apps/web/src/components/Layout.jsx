@@ -33,7 +33,7 @@ function SearchBox() {
     <form className="search" role="search" onSubmit={submit}>
       <input
         type="search"
-        placeholder="Search mobiles, TVs and fashion"
+        placeholder="Search mobiles, TVs, fashion"
         aria-label="Search products"
         value={query}
         onChange={(event) => setQuery(event.target.value)}

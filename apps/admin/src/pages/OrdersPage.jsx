@@ -72,7 +72,7 @@ export function OrdersPage() {
       {!result && !error && <Loading text="Loading orders…" />}
       {result && (
         <div className="panel table-scroll">
-          <table>
+          <table className="stack-on-phone">
             <thead>
               <tr>
                 <th>Order</th>
@@ -86,19 +86,19 @@ export function OrdersPage() {
             <tbody>
               {result.items.map((order) => (
                 <tr key={order.id}>
-                  <td>
+                  <td data-label="Order">
                     <Link to={`/orders/${order.id}`}>#{order.id}</Link>
                   </td>
-                  <td className="nowrap">{formatDateTime(order.createdAt)}</td>
-                  <td>
+                  <td className="nowrap" data-label="Placed">{formatDateTime(order.createdAt)}</td>
+                  <td className="long-text" data-label="Customer">
                     {order.customerName}
                     <div className="muted small">{order.customerEmail}</div>
                   </td>
-                  <td className="number">{formatRupees(order.totalPaise)}</td>
-                  <td>
+                  <td className="number" data-label="Total">{formatRupees(order.totalPaise)}</td>
+                  <td data-label="Status">
                     <StatusBadge status={order.status} />
                   </td>
-                  <td>{order.refundStatus === 'NONE' ? '' : refundStatusLabel(order.refundStatus)}</td>
+                  <td data-label="Refund">{order.refundStatus === 'NONE' ? '' : refundStatusLabel(order.refundStatus)}</td>
                 </tr>
               ))}
             </tbody>

@@ -279,7 +279,7 @@ export function ProductsPage() {
       {!products && !error && <Loading text="Loading products…" />}
       {products && (
         <div className="panel table-scroll">
-          <table>
+          <table className="stack-on-phone">
             <thead>
               <tr>
                 <th>Product</th>
@@ -295,35 +295,40 @@ export function ProductsPage() {
             </thead>
             <tbody>
               {products.map((product) => (
-                <tr key={product.id} className={product.active ? '' : 'row-muted'}>
-                  <td>
-                    <div className="product-cell">
-                      <img src={product.imageUrl} alt="" />
-                      <div>
-                        <strong>{product.name}</strong>
-                        <div className="muted small mono">{product.id}</div>
+                <Fragment key={product.id}>
+                  <tr className={product.active ? '' : 'row-muted'}>
+                    <td className="long-text" data-label="Product">
+                      <div className="product-cell">
+                        <img src={product.imageUrl} alt="" />
+                        <div>
+                          <strong>{product.name}</strong>
+                          <div className="muted small mono">{product.id}</div>
+                        </div>
                       </div>
-                    </div>
-                  </td>
-                  <td>{CATEGORIES.find((item) => item.id === product.category)?.name || product.category}</td>
-                  <td className="number">{formatRupees(product.pricePaise)}</td>
-                  <td className="number">{formatRupees(product.mrpPaise)}</td>
-                  <td className={`number${product.stock < 5 ? ' text-bad' : ''}`}>{product.stock}</td>
-                  <td>{product.active ? 'Shown' : 'Hidden'}</td>
-                  <td className="nowrap">
-                    <button type="button" className="link-button" onClick={() => startEdit(product.id)}>
-                      Edit
-                    </button>{' '}
-                    <button
-                      type="button"
-                      className="link-button"
-                      disabled={busyId === product.id}
-                      onClick={() => toggleActive(product)}
-                    >
-                      {product.active ? 'Hide' : 'Show'}
-                    </button>
-                  </td>
-                </tr>
+                    </td>
+                    <td data-label="Category">{CATEGORIES.find((item) => item.id === product.category)?.name || product.category}</td>
+                    <td className="number" data-label="Price">{formatRupees(product.pricePaise)}</td>
+                    <td className="number" data-label="MRP">{formatRupees(product.mrpPaise)}</td>
+                    <td className={`number${product.stock < 5 ? ' text-bad' : ''}`} data-label="Stock">{product.stock}</td>
+                    <td data-label="In shop">{product.active ? 'Shown' : 'Hidden'}</td>
+                    <td className="nowrap" data-label="">
+                      <button type="button" className="link-button" onClick={() => startEdit(product.id)}>
+                        Edit
+                      </button>{' '}
+                      <button
+                        type="button"
+                        className="link-button"
+                        disabled={busyId === product.id}
+                        onClick={() => toggleActive(product)}
+                      >
+                        {product.active ? 'Hide' : 'Show'}
+                      </button>
+                    </td>
+                  </tr>
+                  {rowMessage?.id === product.id && (
+                    <RowMessage columns={7} message={rowMessage.text} tone={rowMessage.tone} />
+                  )}
+                </Fragment>
               ))}
             </tbody>
           </table>

@@ -206,7 +206,7 @@ export function ShipmentsPage() {
       {!result && !error && <Loading text="Loading shipments…" />}
       {result && (
         <div className="panel table-scroll">
-          <table>
+          <table className="stack-on-phone">
             <thead>
               <tr>
                 <th>Order</th>
@@ -218,30 +218,40 @@ export function ShipmentsPage() {
             </thead>
             <tbody>
               {result.items.map((shipment) => (
-                <tr key={shipment.id}>
-                  <td className="nowrap">
-                    <Link to={`/orders/${shipment.orderId}`}>#{shipment.orderId}</Link>
-                    <div className="muted small">{formatDateTime(shipment.createdAt)}</div>
-                  </td>
-                  <td>
-                    {shipment.customerName}
-                    <div className="muted small">
-                      {shipment.address.city}, {shipment.address.pincode}
-                    </div>
-                  </td>
-                  <td>{itemsSummary(shipment.items)}</td>
-                  <td>
-                    <ShipmentBadge status={shipment.status} />
-                    {shipment.trackingNumber && (
+                <Fragment key={shipment.id}>
+                  <tr>
+                    <td className="nowrap" data-label="Order">
+                      <Link to={`/orders/${shipment.orderId}`}>#{shipment.orderId}</Link>
+                      <div className="muted small">{formatDateTime(shipment.createdAt)}</div>
+                    </td>
+                    <td className="long-text" data-label="Customer">
+                      {shipment.customerName}
                       <div className="muted small">
                         {shipment.address.city}, {shipment.address.pincode}
                       </div>
-                    )}
-                  </td>
-                  <td>
-                    <ShipmentAction shipment={shipment} couriers={couriers} onDone={replaceShipment} />
-                  </td>
-                </tr>
+                    </td>
+                    <td className="long-text" data-label="Items">{itemsSummary(shipment.items)}</td>
+                    <td data-label="Status">
+                      <ShipmentBadge status={shipment.status} />
+                      {shipment.trackingNumber && (
+                        <div className="muted small">
+                          {shipment.courier}
+                          <br />
+                          <span className="mono">{shipment.trackingNumber}</span>
+                        </div>
+                      )}
+                    </td>
+                    <td data-label="Next step">
+                      <ShipmentAction
+                        shipment={shipment}
+                        couriers={couriers}
+                        onStart={() => setRowMessage(null)}
+                        onDone={replaceShipment}
+                      />
+                    </td>
+                  </tr>
+                  {rowMessage?.id === shipment.id && <RowMessage columns={5} message={rowMessage.text} />}
+                </Fragment>
               ))}
             </tbody>
           </table>

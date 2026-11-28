@@ -152,7 +152,8 @@ img {
   border: none;
   border-radius: 6px 0 0 6px;
   padding: 10px 12px;
-  font-size: 0.95rem;
+  /* 16 pixels or more, so phones do not zoom in when the field is tapped. */
+  font-size: 1rem;
 }
 
 .search .button {
@@ -1160,6 +1161,96 @@ th {
   h1 {
     font-size: 1.35rem;
   }
+
+  /* Category buttons: a little smaller, so all of them fit on one line on most
+     phones, and wrap onto a second line on narrow ones. */
+  .tabs {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: 6px;
+  }
+
+  .tab {
+    padding: 6px 11px;
+    font-size: 0.9rem;
+  }
+}
+
+/* Wide tables become one card per row. Each cell shows its column name,
+   taken from its data-label attribute, so no column is cut off. Tables switch
+   at a wider screen than the rest of the phone layout. The Users table needs a
+   screen about 830 pixels wide and Invoices about 880, and a long email makes
+   them wider, so 960 leaves some room. */
+@media (max-width: 960px) {
+  .stack-on-phone thead {
+    display: none;
+  }
+
+  .stack-on-phone,
+  .stack-on-phone tbody,
+  .stack-on-phone tr,
+  .stack-on-phone td {
+    display: block;
+    width: 100%;
+  }
+
+  .stack-on-phone tr {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    background: var(--card);
+  }
+
+  .stack-on-phone td {
+    padding: 5px 0;
+    border: 0;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+
+  .stack-on-phone td::before {
+    content: attr(data-label);
+    float: left;
+    margin-right: 12px;
+    padding-top: 2px;
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+  }
+
+  .stack-on-phone td::after {
+    content: '';
+    display: block;
+    clear: both;
+  }
+
+  .stack-on-phone td:first-child {
+    text-align: left;
+    font-weight: 600;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 8px;
+    margin-bottom: 4px;
+  }
+
+  .stack-on-phone td:first-child::before,
+  .stack-on-phone td[data-label='']::before {
+    display: none;
+  }
+
+  .stack-on-phone td:empty {
+    display: none;
+  }
+
+  .stack-on-phone .nowrap {
+    white-space: normal;
+  }
+
+  .stack-on-phone .link-button {
+    padding: 4px 6px;
+  }
 }
 
 /* ---------- Admin only ---------- */
@@ -1439,7 +1530,8 @@ tr:has(+ .row-message) td {
     order: 3;
     flex-basis: 100%;
     margin-left: 0;
-    overflow-x: auto;
+    flex-wrap: wrap;
+    row-gap: 6px;
   }
 
   .admin-user span {

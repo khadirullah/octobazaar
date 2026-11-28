@@ -45,7 +45,7 @@ function TestCards({ onUse }) {
       {/* With no cards loaded, such as while payments is down, the error above says why. */}
       {cards.length > 0 && (
         <div className="table-scroll">
-          <table>
+          <table className="stack-on-phone">
             <thead>
               <tr>
                 <th>Card number</th>
@@ -59,10 +59,10 @@ function TestCards({ onUse }) {
             <tbody>
               {cards.map((card) => (
                 <tr key={card.number}>
-                  <td className="mono">{formatCardNumber(card.number)}</td>
-                  <td>{card.brand}</td>
-                  <td>{card.result}</td>
-                  <td className="nowrap">
+                  <td className="mono" data-label="Card number">{formatCardNumber(card.number)}</td>
+                  <td data-label="Brand">{card.brand}</td>
+                  <td data-label="What happens">{card.result}</td>
+                  <td className="nowrap" data-label="">
                     <button type="button" className="link-button" onClick={() => copy(card.number)}>
                       {copied === card.number ? 'Copied' : 'Copy'}
                     </button>{' '}
