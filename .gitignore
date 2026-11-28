@@ -1,0 +1,34 @@
+# Settings with real secrets
+.env
+*.env.local
+
+# Node.js
+node_modules/
+dist/
+coverage/
+
+# PHP
+vendor/
+.phpunit.cache/
+.phpunit.result.cache
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Java
+target/
+
+# .NET. Scoped to payments, because users/bin holds PHP commands.
+services/payments/**/bin/
+services/payments/**/obj/
+services/payments/**/TestResults/
+
+# Editors and systems
+.idea/
+.vscode/
+*.swp
+.DS_Store
