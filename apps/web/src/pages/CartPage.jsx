@@ -29,7 +29,13 @@ function CartLine({ item, onChange, onRemove, busy }) {
 
   return (
     <li className={`cart-line${item.available ? '' : ' cart-line-unavailable'}`}>
-      <Link to={`/products/${encodeURIComponent(item.productId)}`} className="cart-line-image">
+      {/* The picture repeats the name link next to it, so keyboards and screen readers skip it. */}
+      <Link
+        to={`/products/${encodeURIComponent(item.productId)}`}
+        className="cart-line-image"
+        tabIndex={-1}
+        aria-hidden="true"
+      >
         <img src={item.imageUrl} alt="" />
       </Link>
       <div className="cart-line-info">
@@ -52,7 +58,13 @@ function CartLine({ item, onChange, onRemove, busy }) {
           </select>
         </label>
         <strong>{formatRupees(item.lineTotalPaise)}</strong>
-        <button type="button" className="link-button" disabled={busy} onClick={() => onRemove(item.productId)}>
+        <button
+          type="button"
+          className="link-button"
+          disabled={busy}
+          aria-label={`Remove ${item.name}`}
+          onClick={() => onRemove(item.productId)}
+        >
           Remove
         </button>
       </div>

@@ -63,10 +63,20 @@ function TestCards({ onUse }) {
                   <td data-label="Brand">{card.brand}</td>
                   <td data-label="What happens">{card.result}</td>
                   <td className="nowrap" data-label="">
-                    <button type="button" className="link-button" onClick={() => copy(card.number)}>
+                    <button
+                      type="button"
+                      className="link-button"
+                      aria-label={`Copy card number ${formatCardNumber(card.number)}`}
+                      onClick={() => copy(card.number)}
+                    >
                       {copied === card.number ? 'Copied' : 'Copy'}
                     </button>{' '}
-                    <button type="button" className="link-button" onClick={() => onUse(card.number)}>
+                    <button
+                      type="button"
+                      className="link-button"
+                      aria-label={`Use card number ${formatCardNumber(card.number)}`}
+                      onClick={() => onUse(card.number)}
+                    >
                       Use
                     </button>
                   </td>

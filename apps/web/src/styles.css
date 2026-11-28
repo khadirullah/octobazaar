@@ -15,6 +15,10 @@
   --wait: #8a5a00;
   --wait-bg: #fff4dd;
   --info-bg: #e8f0fe;
+  /* At least 3:1 against white, so every field's edge is visible (WCAG 1.4.11). */
+  --field-border: #7f889b;
+  /* Dark enough for text on white, 4.7:1 (WCAG 1.4.3). */
+  --accent-text: #b35c00;
   --radius: 10px;
   --shadow: 0 1px 3px rgba(20, 30, 60, 0.08), 0 4px 14px rgba(20, 30, 60, 0.05);
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Arial, sans-serif;
@@ -65,6 +69,20 @@ a {
 
 img {
   max-width: 100%;
+}
+
+/* Keyboard focus: a clear ring on every control. It turns white on the dark
+   header, footer and banner, where the blue ring would not show. */
+:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.demo-strip :focus-visible,
+.site-header :focus-visible,
+.site-footer :focus-visible,
+.hero :focus-visible {
+  outline-color: #fff;
 }
 
 .container {
@@ -334,7 +352,7 @@ select,
 textarea {
   font: inherit;
   padding: 9px 11px;
-  border: 1px solid #c8cfdc;
+  border: 1px solid var(--field-border);
   border-radius: 6px;
   background: #fff;
   color: var(--text);
@@ -344,8 +362,19 @@ textarea {
 input:focus,
 select:focus,
 textarea:focus {
-  outline: 2px solid #9db4f0;
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
   border-color: var(--brand);
+}
+
+.site-header input:focus {
+  outline-color: #fff;
+}
+
+/* Browsers draw placeholders light, and Firefox fades them further. This grey is 6:1 on white. */
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 
 .field-has-error input,
@@ -1280,5 +1309,20 @@ th {
 
   .stack-on-phone .link-button {
     padding: 4px 6px;
+  }
+}
+
+/* People who ask their system for less motion get no hover lifts or smooth scrolling. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+
+  .product-card:hover {
+    transform: none;
   }
 }
