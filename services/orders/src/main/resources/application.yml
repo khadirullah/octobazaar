@@ -1,0 +1,90 @@
+# Every value that changes between a laptop and a cluster comes from an environment variable.
+
+server:
+  port: ${PORT:8003}
+  # Finish requests in flight on SIGTERM before stopping.
+  shutdown: graceful
+
+spring:
+  application:
+    name: orders
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  threads:
+    virtual:
+      enabled: true
+
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 5000
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Flyway owns the schema. Hibernate only checks that the entities match it.
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_batch_fetch_size: 50
+        jdbc:
+          time_zone: UTC
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BROKERS}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        # Fail fast when Kafka is down. The outbox relay then keeps the event and tries on its next run.
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+    consumer:
+      group-id: orders
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: record
+
+  mvc:
+    problemdetails:
+      enabled: false
+
+management:
+  endpoints:
+    web:
+      # Serve the Prometheus endpoint at /metrics on the main port.
+      base-path: /
+      path-mapping:
+        prometheus: metrics
+      exposure:
+        include: prometheus
+  metrics:
+    tags:
+      service: orders
+
+logging:
+  structured:
+    format:
+      console: ecs
+  level:
+    root: ${LOG_LEVEL:info}
+
+octobazaar:
+  jwt-secret: ${JWT_SECRET}
+  internal-token: ${INTERNAL_TOKEN}
+  catalog-url: ${CATALOG_URL}
+  users-url: ${USERS_URL}
+  cart-url: ${CART_URL}
+  # Staff test tools, such as setting one order's return deadline by hand. Off unless asked for.
+  demo-tools-enabled: ${DEMO_TOOLS_ENABLED:false}
