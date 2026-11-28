@@ -1,0 +1,13 @@
+{
+  // Compiles src/ into dist/, which is what runs in production.
+  // Imports in the code end in .ts so Node can run src/ directly in dev.
+  // rewriteRelativeImportExtensions turns them into .js in dist/.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": "src",
+    "outDir": "dist",
+    "sourceMap": true
+  },
+  "include": ["src"]
+}
