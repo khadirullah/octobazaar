@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Octobazaar.Payments/Octobazaar.Payments.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Octobazaar.Payments.Tests/Octobazaar.Payments.Tests.csproj" />
+  </Folder>
+</Solution>
