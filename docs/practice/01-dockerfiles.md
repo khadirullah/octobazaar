@@ -1,0 +1,204 @@
+# Task 1: a Dockerfile for every service
+
+Write a Dockerfile for each of the nine parts of the shop: seven services and two web apps. They use seven languages, so each one teaches a different build.
+
+The task has two parts. In part 1 you write the plain Dockerfile most people write first, and measure it. In part 2 you apply the best practices and measure again. The numbers show you what each practice is worth.
+
+## What you'll learn
+
+- How each language ships, such as a jar for Java, a static binary for Go and plain files for React.
+- Measuring an image: its size, how long a clean build takes, and how long a rebuild takes after a small change.
+- Multi-stage builds, where one stage compiles the code and a smaller stage only runs it.
+- Layer caching, smaller base images and running as a user other than root.
+
+## Before you start
+
+- Docker 23 or newer. From that version, `docker build` uses BuildKit, the build engine that prints `CACHED` for reused steps.
+- Read the README of each service. Its "Run it" section lists the exact build and start commands.
+
+## How to measure
+
+You record three numbers for every image, once after part 1 and once after part 2.
+
+### 1. Clean build time
+
+A clean build ignores every cached step, like a build on a new CI machine. Measure it with `time` in front of the build:
+
+```bash
+time docker build --no-cache -t octobazaar-catalog:part1 services/catalog
+```
+
+`time` prints three lines when the build ends. Read the `real` line. It is the time that passed on the clock. From a test build of a tiny image:
+
+```
+real	0m9.766s
+user	0m0.206s
+sys	0m0.081s
+```
+
+The first build also downloads the base image, which makes it slower than the rest. Run the build once and throw that number away. Then run it three more times and write down the middle one of the three, because times change from run to run.
+
+### 2. Rebuild time after a one-line change
+
+**What this number means.** In a company, a developer changes some code and pushes it. Someone reviews the pull request, approves it, and it is merged into the `main` branch. Then the image has to be built again with the new code. Usually a CI pipeline does that, such as GitHub Actions, Jenkins or whatever the company uses. This happens many times a day, so this rebuild is the build people wait for most.
+
+The new image then goes out in steps. Test environments, such as dev and staging, usually get it on their own as soon as the build passes, which is called continuous deployment. Production usually waits until the testers approve the release, and then someone starts the deploy by hand, which is called continuous delivery. In the strict meaning used in interviews, continuous deployment sends every passing change all the way to production with no person involved, so a flow with a manual production step counts as continuous delivery as a whole. [Task 18](18-two-environments.md) sets up this kind of flow.
+
+Here you play the developer. You make a small change to the code by hand, then rebuild and time it, the way the pipeline would.
+
+**Why it can be fast or slow.** Docker remembers the result of every step from the last build. This saved work is called the build cache. On the next build, Docker checks each step in order:
+
+- When nothing a step uses has changed, Docker reuses the saved result and prints `CACHED`. That takes almost no time.
+- At the first step whose files changed, Docker runs that step again, and every step after it.
+
+So the rebuild time depends on how early in the Dockerfile your code is copied in.
+
+**Make the change.** Add one comment line at the end of the service's main file. A comment changes nothing about how the service works, but Docker sees that the file is different and acts the same as for a real code change. Run the line for the service you are measuring, from the root of the repo:
+
+```bash
+echo '// rebuild test' >> services/catalog/src/server.ts
+echo '// rebuild test' >> services/users/public/index.php
+echo '# rebuild test'  >> services/cart/app/main.py
+echo '// rebuild test' >> services/orders/src/main/java/com/octobazaar/orders/OrdersApplication.java
+echo '// rebuild test' >> services/payments/src/Octobazaar.Payments/Program.cs
+echo '# rebuild test'  >> services/notifications/app/main.py
+echo '// rebuild test' >> services/shipping/cmd/shipping/main.go
+echo '// rebuild test' >> apps/web/src/main.jsx
+echo '// rebuild test' >> apps/admin/src/main.jsx
+```
+
+Python files use `#` for a comment. The others use `//`.
+
+**Time the rebuild.** Build without `--no-cache`, so Docker can use what it saved. For catalog:
+
+```bash
+time docker build -t octobazaar-catalog:part1 services/catalog
+```
+
+Read the `real` line, as for the clean build.
+
+**Undo the change**, so the next run starts from the same code:
+
+```bash
+git checkout -- services/catalog/src/server.ts
+```
+
+`git status` should then show no changed files. Run the change, the build and the undo three times, and keep the middle number.
+
+A real CI machine is often brand new for every run, so it has no build cache at all, unless the pipeline saves the cache somewhere. Task 3 covers that.
+
+To see which steps ran again, add `--progress=plain` to the build. Each step either runs again or prints `CACHED`:
+
+```
+#6 [2/3] COPY app.txt /app.txt
+#6 CACHED
+```
+
+Write down which step is the first one that runs again. Every step after it runs again too. In part 2 you reorder the Dockerfile so the step that copies your code comes as late as it can.
+
+### 3. Image size
+
+```bash
+docker image ls octobazaar-catalog
+```
+
+Recent Docker versions show two size columns. From a test image:
+
+```
+IMAGE            ID             DISK USAGE   CONTENT SIZE   EXTRA
+sizetest:plain   c0020591a27d       6.83MB         2.23MB
+```
+
+| Column | Meaning |
+|---|---|
+| `CONTENT SIZE` | The compressed size. This is close to what a registry stores and what a server downloads before it starts the container |
+| `DISK USAGE` | The unpacked size on this machine's disk |
+
+Older Docker versions show one `SIZE` column, which is the unpacked size. Compare the same column every time.
+
+### Your results table
+
+Copy this table into your notes and fill it in, one row per image:
+
+| Image | Part 1 size | Part 2 size | Smaller by | Part 1 clean build | Part 2 clean build | Part 1 rebuild | Part 2 rebuild |
+|---|---|---|---|---|---|---|---|
+| catalog | | | | | | | |
+
+"Smaller by" is a percentage. Take the part 1 size minus the part 2 size, divide by the part 1 size, and multiply by 100. For example, an image going from 800 MB to 200 MB is 600 divided by 800, times 100, which is 75% smaller.
+
+## Part 1, make it work
+
+Write one plain Dockerfile per service:
+
+- Start from the language's official image, the full one, not a slim one.
+- Copy the whole service folder in.
+- Install the dependencies, build, and start the service with the commands from its README.
+
+Running as root is fine for part 1. Part 2 fixes it.
+
+<details>
+<summary>Hint 1, where to start</summary>
+
+Start with shipping, in Go. It has no dependencies outside Go, so the Dockerfile is the shortest. Then do the others, from the language you know best to the one you know least.
+</details>
+
+<details>
+<summary>Hint 2, the catalog trap</summary>
+
+The catalog's Kafka client downloads a ready-made native library during `npm ci`. That library is built for one kind of Linux. One built for Debian does not run on Alpine, because Alpine uses a different C library called musl. Install the packages on the same base image the service runs on. [services/catalog/README.md](../../services/catalog/README.md) has the details.
+
+Catalog is also the one Node service with a compile step. `npm run build` turns `src/` into `dist/`, and that needs the dev dependencies, TypeScript among them. The service itself runs only `dist/` with the packages under `dependencies`.
+</details>
+
+<details>
+<summary>Hint 3, the PHP service</summary>
+
+`php -S` handles one request at a time and is only for a laptop. In the image, serve the `public/` folder with Apache or PHP-FPM. Apache needs `mod_rewrite` and must allow `.htaccess`, because `public/.htaccess` sends every path to `index.php`. The service also needs the `pdo_mysql` extension.
+</details>
+
+<details>
+<summary>Hint 4, web and admin</summary>
+
+`npm run build` writes plain files to `dist/`. In part 1, serve them with `npx vite preview --host 0.0.0.0`, which listens on port 4173. It forwards `/api/...` to the services the same way the dev server does, reading `CATALOG_URL`, `ORDERS_URL` and the others from the environment.
+
+`vite preview` is for checking a build, not for real traffic. In part 2, the last stage becomes a web server such as nginx, holding only `dist/`. It must send `/api/...` to the services and answer every other unknown path with `index.html`. Both README files explain why.
+</details>
+
+### Done when, part 1
+
+- `docker build` works for all nine, from a clean clone.
+- Every service answers `200` on `/health/live` once started with its settings, and web and admin show their home page.
+- Your results table has the part 1 columns filled in for all nine.
+
+## Part 2, make it better
+
+Now apply the best practices, one at a time, and rebuild after each one, so you see what each one is worth:
+
+1. A `.dockerignore` file, so `node_modules`, `target`, `bin`, `obj` and `.venv` never reach the build.
+2. Dependencies before code. Copy only the dependency file first, such as `package.json`, `pom.xml` or `go.mod`, and install. Copy the source after that.
+3. A multi-stage build. The first stage has the compiler and build tools. The last stage gets only what the service needs to run.
+4. A smaller base image for the last stage, such as a slim image, a distroless image or, for Go, an empty one.
+5. A user other than root.
+
+Docker's guides on [multi-stage builds](https://docs.docker.com/build/building/multi-stage/) and [building best practices](https://docs.docker.com/build/building/best-practices/) explain each one.
+
+<details>
+<summary>Hint 5, why the order of the copy matters</summary>
+
+Docker reuses a cached step only when everything before it is unchanged. When the whole folder is copied before the install, any code change makes the install run again. When only the dependency file is copied first, a code change leaves the install step `CACHED`. Check it with `--progress=plain`.
+</details>
+
+<details>
+<summary>Hint 6, the smallest image</summary>
+
+shipping builds with `CGO_ENABLED=0` into one static file, which needs no C library at runtime. Its last stage can start from an empty image. Java and .NET still need a runtime in the last stage, but not the full SDK.
+</details>
+
+### Done when, part 2
+
+- Your results table has every column filled in, and you can say which practice saved the most for each image.
+- Every container runs as a user other than root. This prints a user name or number, not an empty line:
+  ```bash
+  docker inspect --format '{{.Config.User}}' <image>
+  ```
+- Every service still answers `200` on `/health/live`, and the shop's home page shows products through the new web image.
