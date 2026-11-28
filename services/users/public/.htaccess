@@ -1,0 +1,10 @@
+# Send every request to index.php, which holds the router.
+# Needs mod_rewrite and "AllowOverride All" for this folder.
+RewriteEngine On
+
+# Apache hides the Authorization header from PHP unless it is copied over.
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^ index.php [QSA,L]
