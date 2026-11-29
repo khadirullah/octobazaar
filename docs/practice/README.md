@@ -1,6 +1,6 @@
 # Practice tasks
 
-Nineteen DevOps tasks built on this shop, in learning order. Each one builds on the tasks before it, and each file says which ones it needs.
+Nineteen DevOps tasks built on this shop, in learning order, plus five optional ones. Each task builds on the tasks before it, and each file says which ones it needs.
 
 Every task has the same parts:
 
@@ -36,6 +36,18 @@ Tasks 9, 11 and 15 have one part only. Task 9 already breaks something and then 
 | 17 | [Move the shop from your own machines to AWS](17-move-to-aws.md) | DMS, RDS, MSK, ElastiCache |
 | 18 | [Staging and production](18-two-environments.md) | Kustomize or Helm |
 | 19 | [Keep every version current](19-keep-versions-current.md) | Dependabot or Renovate, endoflife.date |
+
+## Optional tasks
+
+Do these if you want to. Nothing else depends on them. They cover tools many companies use on top of the basics, and they have the same parts as the tasks above.
+
+| # | Task | Main tools |
+|---|---|---|
+| 20 | [Your own Helm chart](20-helm-chart.md) | Helm 4, OCI registries |
+| 21 | [Node autoscaling with Karpenter](21-karpenter.md) | Karpenter, EKS, spot instances |
+| 22 | [The Istio service mesh](22-istio.md) | Istio, Kiali |
+| 23 | [GitOps with Argo CD](23-argo-cd.md) | Argo CD |
+| 24 | [Scaling on Kafka lag with KEDA](24-keda-kafka-lag.md) | KEDA, Kafka consumer groups |
 
 ## Shared measuring tools
 
@@ -97,4 +109,4 @@ curl -s <shop address>/api/catalog/products | jq .total
 
 ## Cost
 
-Tasks 3, 12, 14, 16 and 17 use AWS and cost money while things run. Destroy what you made at the end of each session.
+Tasks 3, 12, 14, 16, 17 and 21 use AWS and cost money while things run, and so do tasks 20, 22, 23 and 24 if you run them on EKS. Destroy what you made at the end of each session.
