@@ -260,7 +260,10 @@ def _return_rejected(data: dict, order_id, link: str) -> tuple[str, str]:
     if _return_window_still_open(data):
         last_day = format_india_deadline(data["returnWindowEndsAt"])
         paragraphs.append(f"You can ask for a return again until {last_day}.")
-    paragraphs.append("Reply to this email if you think we got it wrong.")
+    paragraphs.append(
+        "This address does not take replies. If you think we got it wrong, "
+        "press Get help with this order on the order page to open a help ticket."
+    )
     return f"Return not approved for order #{order_id}", _compose(
         data.get("customerName"),
         *paragraphs,
@@ -291,3 +294,43 @@ _ORDER_EMAILS = {
 }
 
 ORDER_EVENT_TYPES = tuple(_ORDER_EMAILS)
+
+
+# ---------- Support tickets ----------
+
+def _quoted(text: str) -> str:
+    """Marks each line of a staff reply with "> ", the usual way to quote in a plain text email."""
+    return "\n".join(f"> {line}" if line else ">" for line in text.strip().splitlines())
+
+
+def support_email(
+    name: str,
+    ticket_number: str,
+    subject: str,
+    kind: str,
+    shop_url: str,
+    message: str | None = None,
+    closed_by: str | None = None,
+    reopen_days: int = 14,
+) -> tuple[str, str]:
+    """The email for a help ticket. kind is STAFF_REPLY or CLOSED."""
+    link = f"See your ticket: {shop_url}/help/tickets/{ticket_number}"
+    if kind == "STAFF_REPLY":
+        return f"New reply on your ticket #{ticket_number}", _compose(
+            name,
+            f'Our support team replied to your ticket #{ticket_number}, "{subject}".',
+            _quoted(message or ""),
+            "To answer, reply on the ticket page. Replies to this email do not reach us.",
+            link,
+        )
+    who = "You closed" if closed_by == "customer" else "We closed"
+    days = "1 day" if reopen_days == 1 else f"{reopen_days} days"
+    return f"Ticket #{ticket_number} is closed", _compose(
+        name,
+        f'{who} your ticket #{ticket_number}, "{subject}".',
+        f"Not solved yet? Reply on the ticket page within {days} and it opens again. After that, open a new ticket.",
+        link,
+    )
+
+
+SUPPORT_KINDS = ("STAFF_REPLY", "CLOSED")

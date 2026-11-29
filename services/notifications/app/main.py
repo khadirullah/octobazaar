@@ -1,4 +1,4 @@
-"""The HTTP side of notifications: the OTP email route, health checks and metrics.
+"""The HTTP side of notifications: the OTP and support email routes, health checks and metrics.
 
 The Kafka consumer runs in a background thread that starts and stops with the app.
 """
@@ -13,7 +13,7 @@ from fastapi import FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import Response
 
@@ -32,6 +32,23 @@ class OtpEmailRequest(BaseModel):
     code: str = Field(pattern=r"^\d{6}$")
     purpose: Literal["VERIFY_EMAIL", "RESET_PASSWORD", "ADMIN_LOGIN", "CARD_PAYMENT"]
     expiresInMinutes: int = Field(default=5, ge=1, le=60)
+
+
+class SupportEmailRequest(BaseModel):
+    to: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=190)
+    name: str = Field(default="", max_length=100)
+    ticketNumber: str = Field(pattern=r"^[1-9]\d{0,18}$")
+    subject: str = Field(min_length=1, max_length=200)
+    kind: Literal["STAFF_REPLY", "CLOSED"]
+    message: str | None = Field(default=None, max_length=4000)
+    closedBy: Literal["customer", "staff"] | None = None
+    reopenDays: int = Field(default=14, ge=1, le=60)
+
+    @model_validator(mode="after")
+    def reply_needs_its_text(self):
+        if self.kind == "STAFF_REPLY" and not (self.message or "").strip():
+            raise ValueError("message is required for a STAFF_REPLY email")
+        return self
 
 
 def create_app(settings: Settings, mailer=None, start_consumer: bool = True) -> FastAPI:
@@ -118,6 +135,35 @@ def create_app(settings: Settings, mailer=None, start_consumer: bool = True) -> 
         EMAILS_SENT.labels(kind=body.purpose).inc()
         # The code itself is never logged.
         log.info("otp email sent", extra={"purpose": body.purpose})
+        return {"status": "sent"}
+
+    # The support service calls this when staff reply to a ticket and when a ticket is closed.
+    @app.post("/internal/emails/support", status_code=202)
+    def send_support_email(body: SupportEmailRequest, x_internal_token: str = Header(default="")):
+        if not hmac.compare_digest(x_internal_token, settings.internal_token):
+            return JSONResponse({"error": "Internal calls only"}, status_code=401)
+
+        kind = f"SUPPORT_{body.kind}"
+        subject, text = templates.support_email(
+            body.name,
+            body.ticketNumber,
+            body.subject,
+            body.kind,
+            settings.shop_url,
+            message=body.message,
+            closed_by=body.closedBy,
+            reopen_days=body.reopenDays,
+        )
+        try:
+            mailer.send(body.to, subject, text)
+        except MailError as error:
+            EMAILS_FAILED.labels(kind=kind).inc()
+            log.error("support email failed", extra={"kind": kind, "ticketNumber": body.ticketNumber, "error": str(error)})
+            return JSONResponse({"error": "The mail server did not accept the email"}, status_code=502)
+
+        EMAILS_SENT.labels(kind=kind).inc()
+        # The reply text is the customer's business, so only the kind and the ticket number are logged.
+        log.info("support email sent", extra={"kind": kind, "ticketNumber": body.ticketNumber})
         return {"status": "sent"}
 
     return app
