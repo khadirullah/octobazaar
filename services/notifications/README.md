@@ -2,10 +2,11 @@
 
 Sends every email Octobazaar writes. Written in Python 3.15 with FastAPI. It has no database.
 
-It gets work in two ways.
+It gets work in three ways.
 
 1. Users and payments call `POST /internal/emails/otp` to send a one-time code (OTP), such as the sign-up code or the fake bank code for a card payment.
-2. It reads the Kafka topic `order-events` as consumer group `notifications` and emails the customer at every step of an order.
+2. Support calls `POST /internal/emails/support` when staff reply to a help ticket and when a ticket is closed.
+3. It reads the Kafka topic `order-events` as consumer group `notifications` and emails the customer at every step of an order.
 
 | Event | Email |
 |---|---|
@@ -21,6 +22,13 @@ It gets work in two ways.
 | `ORDER_REFUNDED` | Refund done |
 
 Dates in emails are shown in India time, such as 5 December 2026.
+
+| Support email `kind` | Email |
+|---|---|
+| `STAFF_REPLY` | "New reply on your ticket #42", with the reply quoted and a link to the ticket |
+| `CLOSED` | "Ticket #42 is closed", saying who closed it and that a reply within 14 days opens it again |
+
+Like every other email, both end with the demo line.
 
 The routes are in [docs/api.md](../../docs/api.md#notifications-python-fastapi) and the events in [docs/events.md](../../docs/events.md).
 
@@ -84,6 +92,17 @@ curl -X POST http://localhost:8005/internal/emails/otp \
   -d '{"to":"demo.customer@example.com","name":"Demo","code":"482913","purpose":"VERIFY_EMAIL","expiresInMinutes":5}'
 ```
 
+Send a support reply email by hand:
+
+```bash
+curl -X POST http://localhost:8005/internal/emails/support \
+  -H "Content-Type: application/json" \
+  -H "X-Internal-Token: $INTERNAL_TOKEN" \
+  -d '{"to":"demo.customer@example.com","name":"Demo","ticketNumber":"42","subject":"Where is my parcel?","kind":"STAFF_REPLY","message":"It arrives tomorrow."}'
+```
+
+`message` is required for `STAFF_REPLY`. A `CLOSED` email takes `closedBy`, `customer` or `staff`, and `reopenDays`, 14 by default.
+
 ## Run the tests
 
 ```bash
@@ -91,14 +110,14 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-The tests replace the SMTP server with a fake and need no Kafka.
+The tests replace the SMTP server with a fake and need no Kafka. They cover the OTP and support routes, including a wrong token, a bad body and a refused email, and the wording of every email.
 
 ## Health checks
 
 - `/health/live` answers while the process runs.
 - `/health/ready` answers 503 when the Kafka consumer thread has stopped. It does not test the mail server, because opening an SMTP connection on every probe would be slow and some providers count it.
 
-When Kafka is down, the consumer keeps retrying and the logs show the broker errors. The OTP route keeps working, since it only needs the mail server.
+When Kafka is down, the consumer keeps retrying and the logs show the broker errors. The OTP and support routes keep working, since they only need the mail server.
 
 ## How Kafka messages are handled
 
@@ -113,7 +132,7 @@ On SIGTERM the app stops taking requests, the consumer finishes the message in h
 
 | Metric | Labels | What it counts |
 |---|---|---|
-| `notifications_emails_sent_total` | `kind` | Emails the mail server accepted. `kind` is the OTP purpose or the event type |
+| `notifications_emails_sent_total` | `kind` | Emails the mail server accepted. `kind` is the OTP purpose, the event type, or `SUPPORT_STAFF_REPLY` and `SUPPORT_CLOSED` |
 | `notifications_emails_failed_total` | `kind` | Emails that could not be sent |
 | `notifications_kafka_events_total` | `type`, `result` | Events read, with results such as `emailed`, `ignored`, `duplicate` and `invalid` |
 | `http_requests_total` | `method`, `route`, `status` | HTTP requests |
@@ -121,7 +140,7 @@ On SIGTERM the app stops taking requests, the consumer finishes the message in h
 
 ## Logs
 
-Every line on stdout is one JSON object, including uvicorn's own lines and the Kafka client's. OTP codes are never logged.
+Every line on stdout is one JSON object, including uvicorn's own lines and the Kafka client's. OTP codes are never logged, and neither is the text of a support reply, only its kind and ticket number.
 
 ## Files
 
