@@ -6,7 +6,8 @@
 #   ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD=... scripts/smoke-test.sh
 #
 # It reads OTP codes from Mailpit's API, so the services must send mail to Mailpit.
-# Without ADMIN_EMAIL the admin steps (shipping, delivery, return window, return) are skipped.
+# Without ADMIN_EMAIL the admin steps (shipping, delivery, reviews, the staff invoice list, support tickets,
+# return window, return) are skipped.
 # Needs bash, curl and jq.
 
 set -euo pipefail
@@ -26,7 +27,9 @@ passed() { step=$((step + 1)); printf '  ok %2d  %s\n' "$step" "$1"; }
 failed() { printf '\nFAILED: %s\n' "$1" >&2; exit 1; }
 
 BODY_FILE=$(mktemp)
-trap 'rm -f "$BODY_FILE"' EXIT
+PDF_FILE=$(mktemp)
+HEADER_FILE=$(mktemp)
+trap 'rm -f "$BODY_FILE" "$PDF_FILE" "$HEADER_FILE"' EXIT
 
 # api METHOD PATH [JSON_BODY] [TOKEN]
 # Sets STATUS to the HTTP status code and BODY to the response body.
@@ -37,6 +40,35 @@ api() {
   [[ -n "$body" ]] && args+=(--data "$body")
   STATUS=$(curl "${args[@]}" "$BASE_URL$path") || failed "could not reach $BASE_URL$path"
   BODY=$(cat "$BODY_FILE")
+}
+
+# download_pdf PATH TOKEN
+# Sets STATUS, PDF_NAME to the file name in Content-Disposition, and PDF_START
+# to the first 4 bytes of the body, which are %PDF for a real PDF.
+download_pdf() {
+  local path="$1" token="${2:-}"
+  local args=(-sS -o "$PDF_FILE" -D "$HEADER_FILE" -w '%{http_code}')
+  [[ -n "$token" ]] && args+=(-H "Authorization: Bearer $token")
+  STATUS=$(curl "${args[@]}" "$BASE_URL$path") || failed "could not reach $BASE_URL$path"
+  # An error answer has no Content-Disposition, so grep finding nothing is fine.
+  PDF_NAME=$({ grep -i '^content-disposition:' "$HEADER_FILE" || true; } | sed -E 's/.*filename="?([^";]+)"?.*/\1/' | tr -d '\r')
+  PDF_START=$(head -c 4 "$PDF_FILE")
+  BODY=$(head -c 300 "$PDF_FILE" | tr -d '\0')
+}
+
+# wait_for_document ORDER_ID TOKEN KIND sets DOCUMENT_NUMBER.
+# The invoices service makes the document a moment after it reads the order event.
+wait_for_document() {
+  local order_id="$1" token="$2" kind="$3"
+  DOCUMENT_NUMBER=""
+  for _ in $(seq "$WAIT_SECONDS"); do
+    api GET "/api/invoices/me/orders/$order_id" "" "$token"
+    expect_status 200 "listing the documents of order $order_id"
+    DOCUMENT_NUMBER=$(field ".items[] | select(.kind == \"$kind\") | .number")
+    [[ -n "$DOCUMENT_NUMBER" ]] && return
+    sleep 1
+  done
+  failed "the invoices service never made a $kind for order $order_id"
 }
 
 # field JQ_FILTER prints one value from the last response.
@@ -62,6 +94,20 @@ wait_for_code() {
     id=$(latest_mail_id "$address")
     if [[ -n "$id" && "$id" != "$previous_id" ]]; then
       curl -sS "$MAILPIT_URL/api/v1/message/$id" | jq -r '.Text' | grep -oE '\b[0-9]{6}\b' | head -1
+      return
+    fi
+    sleep 1
+  done
+  failed "no new email for $address within $WAIT_SECONDS seconds"
+}
+
+# Waits for a new email to arrive after the one given, then prints its subject.
+wait_for_subject() {
+  local address="$1" previous_id="$2" id=""
+  for _ in $(seq "$WAIT_SECONDS"); do
+    id=$(latest_mail_id "$address")
+    if [[ -n "$id" && "$id" != "$previous_id" ]]; then
+      curl -sS "$MAILPIT_URL/api/v1/message/$id" | jq -r '.Subject'
       return
     fi
     sleep 1
@@ -182,10 +228,30 @@ api GET /api/cart "" "$token"
 [[ $(field '.itemCount') == 0 ]] || failed "the cart was not emptied after checkout"
 passed "the cart is empty after checkout"
 
+# ---------- Invoice and credit note ----------
+paid_order_id="$ORDER_ID"
+wait_for_document "$paid_order_id" "$token" INVOICE
+invoice_number="$DOCUMENT_NUMBER"
+[[ "$invoice_number" =~ ^INV-[0-9]{4}-[0-9]{6,}$ ]] || failed "invoice number $invoice_number does not look like INV-2026-000042"
+download_pdf "/api/invoices/documents/$invoice_number/pdf" "$token"
+expect_status 200 "downloading invoice $invoice_number"
+[[ "$PDF_START" == "%PDF" ]] || failed "invoice $invoice_number is not a PDF"
+[[ "$PDF_NAME" == "$invoice_number.pdf" ]] || failed "invoice $invoice_number downloads as \"$PDF_NAME\""
+invoice_file="$PDF_NAME"
+download_pdf "/api/invoices/documents/$invoice_number/pdf" ""
+expect_status 401 "downloading an invoice without logging in"
+passed "order $paid_order_id has invoice $invoice_number, and its PDF downloads as $invoice_file"
+
 api POST "/api/orders/$ORDER_ID/cancel" '{"reason": "Changed my mind"}' "$token"
 expect_status 200 "cancelling"
 wait_for_order "$ORDER_ID" "$token" '.status == "CANCELLED" and .refundStatus == "REFUNDED"' "CANCELLED and REFUNDED"
 passed "cancelled order $ORDER_ID and the refund went through"
+
+wait_for_document "$paid_order_id" "$token" CREDIT_NOTE
+credit_note_number="$DOCUMENT_NUMBER"
+cancels=$(field ".items[] | select(.kind == \"CREDIT_NOTE\") | .invoiceNumber")
+[[ "$cancels" == "$invoice_number" ]] || failed "credit note $credit_note_number cancels \"$cancels\", expected $invoice_number"
+passed "the refund made credit note $credit_note_number, which cancels $invoice_number"
 
 wait_for_stock "$stock_before" "after the cancel"
 passed "stock is back to $stock_before"
@@ -224,7 +290,7 @@ place_order "$token" "$CARD_TOKEN"
 wait_for_order "$ORDER_ID" "$token" '.status == "PAID"' "PAID"
 passed "order $ORDER_ID paid with the OTP card after code $code"
 
-# ---------- Admin: ship, deliver, then a return ----------
+# ---------- Admin: ship, deliver, review, then a return ----------
 if [[ -z "$ADMIN_EMAIL" ]]; then
   echo "  skip    admin steps, set ADMIN_EMAIL and ADMIN_PASSWORD to run them"
 else
@@ -270,6 +336,133 @@ else
   wait_for_order "$ORDER_ID" "$token" '.status == "DELIVERED" and .returnWindowEndsAt != null and .canReturn == true' "DELIVERED with a return window"
   passed "out for delivery, then delivered, return window ends $(field '.returnWindowEndsAt')"
 
+  # ---------- Reviews ----------
+  # The reviews service learns about the delivery from order-events a moment later.
+  can_review=""
+  for _ in $(seq "$WAIT_SECONDS"); do
+    api GET /api/reviews/me/reviewable "" "$token"
+    expect_status 200 "listing the products the customer can review"
+    can_review=$(field ".items[] | select(.productId == \"$PRODUCT_ID\") | .orderId")
+    [[ -n "$can_review" ]] && break
+    sleep 1
+  done
+  [[ -n "$can_review" ]] || failed "the reviews service never saw order $ORDER_ID delivered"
+
+  api GET "/api/reviews/summary?ids=$PRODUCT_ID"
+  expect_status 200 "reading the review summary"
+  reviews_before=$(field '.items[0].count')
+  review_body="{\"productId\": \"$PRODUCT_ID\", \"rating\": 4, \"title\": \"Smoke test review\", \"text\": \"Arrived on time and works as described.\"}"
+  api POST /api/reviews/me/reviews "$review_body" "$token"
+  expect_status 201 "writing a review"
+  review_id=$(field '.id')
+  [[ $(field '.verifiedPurchase') == "true" ]] || failed "review $review_id is not marked as a verified purchase"
+  api POST /api/reviews/me/reviews "$review_body" "$token"
+  expect_status 409 "writing a second review of the same product"
+  passed "the customer reviewed $PRODUCT_ID after delivery, and a second review is refused"
+
+  stranger_email="smoke-stranger-$(date +%s)@example.com"
+  mail_before=$(latest_mail_id "$stranger_email")
+  api POST /api/users/register \
+    "{\"name\": \"Smoke Stranger\", \"email\": \"$stranger_email\", \"password\": \"$CUSTOMER_PASSWORD\", \"phone\": \"9000000000\"}"
+  expect_status 201 "registering a second customer"
+  stranger_token=$(field '.token')
+  api POST /api/reviews/me/reviews "$review_body" "$stranger_token"
+  expect_status 403 "reviewing with an email not verified yet"
+  code=$(wait_for_code "$stranger_email" "$mail_before")
+  api POST /api/users/verify-email "{\"otp\": \"$code\"}" "$stranger_token"
+  expect_status 200 "verifying the second customer's email"
+  stranger_token=$(field '.token')
+  api POST /api/reviews/me/reviews "$review_body" "$stranger_token"
+  expect_status 403 "reviewing a product never delivered to this customer"
+  passed "a customer who never received $PRODUCT_ID cannot review it: $(field '.error')"
+
+  api GET "/api/reviews/summary?ids=$PRODUCT_ID"
+  [[ $(field '.items[0].count') == $((reviews_before + 1)) ]] || failed "the review count did not go up by 1: $BODY"
+  api GET "/api/reviews/products/$PRODUCT_ID?pageSize=50"
+  expect_status 200 "listing the product's reviews"
+  [[ -n $(field ".items[] | select(.id == \"$review_id\") | .id") ]] || failed "review $review_id is not on the product page"
+  passed "the product shows review $review_id, its review count went from $reviews_before to $((reviews_before + 1)), average $(field '.summary.average')"
+
+  api POST "/api/reviews/admin/reviews/$review_id/hide" '{"reason": "Smoke test, hidden on purpose"}' "$token"
+  expect_status 403 "a customer hiding a review"
+  api POST "/api/reviews/admin/reviews/$review_id/hide" '{"reason": "Smoke test, hidden on purpose"}' "$admin_token"
+  expect_status 200 "hiding the review"
+  api GET "/api/reviews/products/$PRODUCT_ID?pageSize=50"
+  [[ -z $(field ".items[] | select(.id == \"$review_id\") | .id") ]] || failed "hidden review $review_id is still on the product page"
+  [[ $(field '.summary.count') == "$reviews_before" ]] || failed "the hidden review still counts in the summary"
+  api POST "/api/reviews/admin/reviews/$review_id/unhide" "" "$admin_token"
+  expect_status 200 "showing the review again"
+  api GET "/api/reviews/products/$PRODUCT_ID?pageSize=50"
+  [[ -n $(field ".items[] | select(.id == \"$review_id\") | .id") ]] || failed "review $review_id did not come back"
+  passed "the admin hid review $review_id, it left the product page and the count, then came back"
+
+  # Every run writes a review, so the run deletes it again. Otherwise each deploy adds one more fake review to the shop.
+  api DELETE "/api/reviews/me/reviews/$review_id" "" "$token"
+  expect_status 204 "the customer deleting review $review_id"
+  api GET "/api/reviews/products/$PRODUCT_ID?pageSize=50"
+  [[ -z $(field ".items[] | select(.id == \"$review_id\") | .id") ]] || failed "deleted review $review_id is still on the product page"
+  [[ $(field '.summary.count') == "$reviews_before" ]] || failed "the review count is $(field '.summary.count') after the delete, expected $reviews_before"
+  passed "the customer deleted review $review_id, so the review count is back to $reviews_before"
+
+  # ---------- Invoices for staff ----------
+  download_pdf "/api/invoices/documents/$invoice_number/pdf" "$stranger_token"
+  expect_status 404 "another customer downloading invoice $invoice_number"
+  passed "another customer gets 404 for invoice $invoice_number"
+
+  api GET "/api/invoices/admin/documents?orderId=$paid_order_id" "" "$token"
+  expect_status 403 "a customer listing every document"
+  api GET "/api/invoices/admin/documents?orderId=$paid_order_id" "" "$admin_token"
+  expect_status 200 "listing the documents of order $paid_order_id"
+  [[ $(field '[.items[].number] | sort | join(" ")') == "$credit_note_number $invoice_number" ]] \
+    || failed "the staff list for order $paid_order_id shows $(field '[.items[].number] | join(" ")')"
+  download_pdf "/api/invoices/admin/documents/$credit_note_number/pdf" "$admin_token"
+  expect_status 200 "the admin downloading credit note $credit_note_number"
+  [[ "$PDF_START" == "%PDF" && "$PDF_NAME" == "$credit_note_number.pdf" ]] \
+    || failed "credit note $credit_note_number downloads as \"$PDF_NAME\", starting \"$PDF_START\""
+  passed "the admin listed $invoice_number and $credit_note_number for order $paid_order_id and downloaded $PDF_NAME"
+
+  # ---------- Support tickets ----------
+  ticket_body="{\"subject\": \"Smoke test question\", \"category\": \"delivery\", \"orderId\": \"$ORDER_ID\", \"message\": \"Where is my parcel? This comes from the smoke test.\"}"
+  api POST /api/support/me/tickets "$ticket_body" "$token"
+  expect_status 201 "opening a support ticket"
+  ticket_id=$(field '.id')
+  [[ $(field '.status') == "OPEN" && $(field '.orderId') == "$ORDER_ID" ]] \
+    || failed "ticket $ticket_id should be OPEN and about order $ORDER_ID: $BODY"
+  passed "the customer opened support ticket $ticket_id about order $ORDER_ID"
+
+  api GET "/api/support/me/tickets/$ticket_id" "" "$stranger_token"
+  expect_status 404 "another customer reading ticket $ticket_id"
+  api POST /api/support/me/tickets "$ticket_body" "$stranger_token"
+  expect_status 400 "another customer linking order $ORDER_ID to a ticket"
+  passed "another customer gets 404 for ticket $ticket_id and cannot link order $ORDER_ID: $(field '.error')"
+
+  api GET "/api/support/admin/tickets?status=OPEN&pageSize=50" "" "$token"
+  expect_status 403 "a customer reading the support inbox"
+  api GET "/api/support/admin/tickets?status=OPEN&pageSize=50" "" "$admin_token"
+  expect_status 200 "reading the support inbox"
+  [[ -n $(field ".items[] | select(.id == \"$ticket_id\") | .id") ]] || failed "ticket $ticket_id is not in the inbox of open tickets"
+  mail_before=$(latest_mail_id "$CUSTOMER_EMAIL")
+  api POST "/api/support/admin/tickets/$ticket_id/messages" '{"body": "It is with the courier and arrives tomorrow."}' "$admin_token"
+  expect_status 201 "the admin replying to ticket $ticket_id"
+  [[ $(field '.status') == "ANSWERED" ]] || failed "ticket $ticket_id is $(field '.status') after the staff reply, expected ANSWERED"
+  passed "the admin found ticket $ticket_id in the inbox and replied, so it is ANSWERED"
+
+  reply_subject=$(wait_for_subject "$CUSTOMER_EMAIL" "$mail_before")
+  [[ "$reply_subject" == "New reply on your ticket #$ticket_id" ]] || failed "the reply email has the subject \"$reply_subject\""
+  passed "the reply email reached Mailpit: \"$reply_subject\""
+
+  api POST "/api/support/me/tickets/$ticket_id/messages" '{"body": "Thanks. Can the courier come after 5 PM?"}' "$token"
+  expect_status 201 "the customer replying to ticket $ticket_id"
+  [[ $(field '.status') == "OPEN" ]] || failed "ticket $ticket_id is $(field '.status') after the customer reply, expected OPEN"
+  passed "the customer replied, so ticket $ticket_id is OPEN again with $(field '.messages | length') messages"
+
+  api POST "/api/support/admin/tickets/$ticket_id/close" "" "$admin_token"
+  expect_status 200 "the admin closing ticket $ticket_id"
+  api GET "/api/support/me/tickets/$ticket_id" "" "$token"
+  [[ $(field '.status') == "CLOSED" && $(field '.canReply') == "true" ]] \
+    || failed "ticket $ticket_id should be CLOSED and still open to a reply: $(field '{status, canReply}')"
+  passed "the admin closed ticket $ticket_id, and the customer can reply until $(field '.reopenUntil') to open it again"
+
   api GET /api/orders/admin/settings "" "$admin_token"
   expect_status 200 "reading the settings"
   window_days=$(field '.returnWindowDays')
@@ -310,6 +503,9 @@ else
   wait_for_order "$ORDER_ID" "$token" '.status == "RETURNED" and .refundStatus == "REFUNDED"' "RETURNED and REFUNDED"
   passed "return approved and refunded for order $ORDER_ID"
 
+  wait_for_document "$ORDER_ID" "$token" CREDIT_NOTE
+  passed "the return made credit note $DOCUMENT_NUMBER for order $ORDER_ID"
+
   wait_for_stock "$stock_before" "after the return"
   passed "stock is back to $stock_before after the return"
 fi
@@ -318,10 +514,10 @@ fi
 mail_count=$(curl -sS "$MAILPIT_URL/api/v1/search?query=to:$CUSTOMER_EMAIL" | jq '.messages_count')
 # Sign-up code, card code, and one email per order step. The admin steps add
 # shipped, out for delivery, delivered, extended, two return requests, a rejection,
-# an approval and the refund.
+# an approval and the refund, plus the support reply and the closed ticket.
 expected_mails=6
-[[ -n "$ADMIN_EMAIL" ]] && expected_mails=16
-[[ "${demo_tools:-false}" == "true" ]] && expected_mails=18
+[[ -n "$ADMIN_EMAIL" ]] && expected_mails=18
+[[ "${demo_tools:-false}" == "true" ]] && expected_mails=20
 (( mail_count >= expected_mails )) || failed "expected at least $expected_mails emails to $CUSTOMER_EMAIL, found $mail_count"
 passed "$mail_count emails reached $CUSTOMER_EMAIL in Mailpit"
 
