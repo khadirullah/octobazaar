@@ -35,8 +35,9 @@ Count first, so you can prove nothing went missing:
 | Database | What to count |
 |---|---|
 | PostgreSQL `orders` | `orders`, `order_items`, `return_requests` |
-| PostgreSQL `payments` and `shipping` | every table |
+| PostgreSQL `payments`, `shipping`, `reviews` and `invoices` | every table |
 | MySQL `users` | `users`, `addresses` |
+| MySQL `support` | `tickets`, `messages` |
 | MongoDB `catalog` | `products` |
 
 For example, in PostgreSQL:
@@ -61,7 +62,7 @@ Start the [request watcher](README.md#the-request-watcher) before you begin, poi
 |---|---|
 | MongoDB | `/api/catalog/products`, which needs no login |
 | PostgreSQL | `/api/orders`, which needs a customer login token |
-| MySQL | `/api/users/me`, which needs a customer login token |
+| MySQL | `/api/users/me`, which needs a customer login token. Run a second watcher on `/api/support/me/tickets` with the same token, because support keeps its tickets in the same MySQL server |
 
 For the pages that need a login, get a token first and add it to the watcher's `curl` command with `-H "Authorization: Bearer $TOKEN"`:
 

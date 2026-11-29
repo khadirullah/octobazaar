@@ -83,6 +83,14 @@ The catalog builds each image link as `IMAGE_BASE_URL` plus the file name, every
 The folder holds 27 SVG files, one per sample product and one default per category. Browsers show an SVG only when it arrives with the content type `image/svg+xml`, so check the type on the uploaded files.
 </details>
 
+<details>
+<summary>Hint 3, why the invoice PDFs stay where they are</summary>
+
+The invoices service also keeps files, in `INVOICE_DIR`. Those are private. Each one holds a customer's name, address and order, and only that customer or an admin may download it. A public bucket or a plain CloudFront link would break that.
+
+Moving them to S3 would also need a code change, which this task rules out. If you want to think it through anyway, look up S3 presigned URLs, and compare that with how invoices checks the owner and the checksum on each download today. A bucket would also let several invoices pods share the files, which one `ReadWriteOnce` volume from task 5 cannot.
+</details>
+
 ### Done when, part 1
 
 - `curl <shop address>/api/catalog/products` shows image links that start with the bucket address.

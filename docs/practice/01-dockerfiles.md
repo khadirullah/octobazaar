@@ -1,12 +1,12 @@
 # Task 1: a Dockerfile for every service
 
-Write a Dockerfile for each of the nine parts of the shop: seven services and two web apps. They use seven languages, so each one teaches a different build.
+Write a Dockerfile for each of the twelve parts of the shop: ten services and two web apps. They use ten languages, so each one teaches a different build.
 
 The task has two parts. In part 1 you write the plain Dockerfile most people write first, and measure it. In part 2 you apply the best practices and measure again. The numbers show you what each practice is worth.
 
 ## What you'll learn
 
-- How each language ships, such as a jar for Java, a static binary for Go and plain files for React.
+- How each language ships, such as a jar for Java, one fat jar with every library inside for Kotlin, a static binary for Go, a compiled binary with a C library inside for Rust, Ruby code with gems that compiled C while they installed, and plain files for React.
 - Measuring an image: its size, how long a clean build takes, and how long a rebuild takes after a small change.
 - Multi-stage builds, where one stage compiles the code and a smaller stage only runs it.
 - Layer caching, smaller base images and running as a user other than root.
@@ -63,11 +63,14 @@ echo '// rebuild test' >> services/orders/src/main/java/com/octobazaar/orders/Or
 echo '// rebuild test' >> services/payments/src/Octobazaar.Payments/Program.cs
 echo '# rebuild test'  >> services/notifications/app/main.py
 echo '// rebuild test' >> services/shipping/cmd/shipping/main.go
+echo '// rebuild test' >> services/reviews/src/main.rs
+echo '// rebuild test' >> services/invoices/src/main/kotlin/com/octobazaar/invoices/Main.kt
+echo '# rebuild test'  >> services/support/app/controllers/application_controller.rb
 echo '// rebuild test' >> apps/web/src/main.jsx
 echo '// rebuild test' >> apps/admin/src/main.jsx
 ```
 
-Python files use `#` for a comment. The others use `//`.
+Python and Ruby files use `#` for a comment. The others use `//`.
 
 **Time the rebuild.** Build without `--no-cache`, so Docker can use what it saved. For catalog:
 
@@ -123,6 +126,17 @@ Copy this table into your notes and fill it in, one row per image:
 | Image | Part 1 size | Part 2 size | Smaller by | Part 1 clean build | Part 2 clean build | Part 1 rebuild | Part 2 rebuild |
 |---|---|---|---|---|---|---|---|
 | catalog | | | | | | | |
+| users | | | | | | | |
+| cart | | | | | | | |
+| orders | | | | | | | |
+| payments | | | | | | | |
+| shipping | | | | | | | |
+| reviews | | | | | | | |
+| invoices | | | | | | | |
+| support | | | | | | | |
+| notifications | | | | | | | |
+| web | | | | | | | |
+| admin | | | | | | | |
 
 "Smaller by" is a percentage. Take the part 1 size minus the part 2 size, divide by the part 1 size, and multiply by 100. For example, an image going from 800 MB to 200 MB is 600 divided by 800, times 100, which is 75% smaller.
 
@@ -164,17 +178,47 @@ Catalog is also the one Node service with a compile step. `npm run build` turns 
 `vite preview` is for checking a build, not for real traffic. In part 2, the last stage becomes a web server such as nginx, holding only `dist/`. It must send `/api/...` to the services and answer every other unknown path with `index.html`. Both README files explain why.
 </details>
 
+<details>
+<summary>Hint 5, the Rust service</summary>
+
+reviews uses librdkafka, a Kafka library written in C, and compiles it from source during `cargo build`. That step needs `cmake` and a C and C++ compiler. The official `rust` image has the compilers but not cmake, so the first build stops with `failed to run custom build command for rdkafka-sys`. Read [services/reviews/README.md](../../services/reviews/README.md#how-it-builds) first.
+
+Use the `rust` image tag that matches `rust-toolchain.toml`. If they differ, rustup downloads the pinned version during every build.
+
+Expect the first build to take minutes, not seconds. Cargo compiles every library from source, librdkafka included.
+</details>
+
+<details>
+<summary>Hint 6, the Kotlin service</summary>
+
+invoices builds with the Gradle wrapper, `./gradlew`, so the image needs a JDK 25 but no Gradle install. On its first run the wrapper downloads Gradle itself, a 135 MB zip, and then every library. Read [services/invoices/README.md](../../services/invoices/README.md#how-it-builds) first, and watch how long that download takes in your clean build.
+
+`./gradlew shadowJar` writes one jar with every library inside, `build/libs/invoices.jar`. It runs with `java -jar` and needs nothing next to it.
+
+The service needs a folder for its PDFs, named by `INVOICE_DIR`. It never creates that folder, so `/health/ready` answers 503 until the folder exists and the service's user can write to it.
+</details>
+
+<details>
+<summary>Hint 7, the Ruby service</summary>
+
+support installs its gems with Bundler, and nine of them compile C code while they install, mysql2 among them. Start from the full `ruby` image with the tag that matches `.ruby-version`. It has the compiler. Then read the build errors you get when you try the slim image once. [services/support/README.md](../../services/support/README.md#how-it-builds) explains each one.
+
+Two settings matter at start. `RAILS_ENV=production` makes Rails run as a server should, and production refuses to start without `SECRET_KEY_BASE`. Pass that value in when the container runs. Never write it into the image.
+
+The image runs `bundle exec puma -C config/puma.rb`. The tables come from `bin/rails db:migrate`, a separate command, the same way the other services have a `migrate` command.
+</details>
+
 ### Done when, part 1
 
-- `docker build` works for all nine, from a clean clone.
+- `docker build` works for all twelve, from a clean clone.
 - Every service answers `200` on `/health/live` once started with its settings, and web and admin show their home page.
-- Your results table has the part 1 columns filled in for all nine.
+- Your results table has the part 1 columns filled in for all twelve.
 
 ## Part 2, make it better
 
 Now apply the best practices, one at a time, and rebuild after each one, so you see what each one is worth:
 
-1. A `.dockerignore` file, so `node_modules`, `target`, `bin`, `obj` and `.venv` never reach the build.
+1. A `.dockerignore` file, so `node_modules`, `target`, `build`, `.gradle`, `bin`, `obj` and `.venv` never reach the build, nor `.bundle`, `vendor/bundle`, `log` and `tmp` for Ruby.
 2. Dependencies before code. Copy only the dependency file first, such as `package.json`, `pom.xml` or `go.mod`, and install. Copy the source after that.
 3. A multi-stage build. The first stage has the compiler and build tools. The last stage gets only what the service needs to run.
 4. A smaller base image for the last stage, such as a slim image, a distroless image or, for Go, an empty one.
@@ -183,15 +227,48 @@ Now apply the best practices, one at a time, and rebuild after each one, so you 
 Docker's guides on [multi-stage builds](https://docs.docker.com/build/building/multi-stage/) and [building best practices](https://docs.docker.com/build/building/best-practices/) explain each one.
 
 <details>
-<summary>Hint 5, why the order of the copy matters</summary>
+<summary>Hint 8, why the order of the copy matters</summary>
 
 Docker reuses a cached step only when everything before it is unchanged. When the whole folder is copied before the install, any code change makes the install run again. When only the dependency file is copied first, a code change leaves the install step `CACHED`. Check it with `--progress=plain`.
 </details>
 
 <details>
-<summary>Hint 6, the smallest image</summary>
+<summary>Hint 9, the smallest image</summary>
 
-shipping builds with `CGO_ENABLED=0` into one static file, which needs no C library at runtime. Its last stage can start from an empty image. Java and .NET still need a runtime in the last stage, but not the full SDK.
+shipping builds with `CGO_ENABLED=0` into one static file, which needs no C library at runtime. Its last stage can start from an empty image. Java, Kotlin and .NET still need a runtime in the last stage, but not the full SDK. For the two JVM services that means a JRE image, not a JDK one.
+</details>
+
+<details>
+<summary>Hint 10, caching the Rust dependency build</summary>
+
+Cargo has no command that only downloads and builds the dependencies, like `npm ci` does. So copying `Cargo.toml` and `Cargo.lock` first is not enough on its own. Two common ways around it:
+
+- Build once with a placeholder `src/main.rs`, so the dependencies land in their own layer, then copy the real `src/` and build again.
+- [cargo-chef](https://github.com/LukeMathWalker/cargo-chef), a tool that does the same thing in two commands.
+
+Compare the rebuild time after a one-line change with and without it. A BuildKit cache mount on cargo's registry and target folders is a third option worth measuring.
+
+The release binary needs glibc, so the last stage needs a C library, such as a slim Debian image or a distroless image that includes glibc. Try an empty image or Alpine once and read the error.
+</details>
+
+<details>
+<summary>Hint 11, caching the Gradle download</summary>
+
+Two downloads happen before Gradle compiles anything, first Gradle itself, then the libraries. Both depend only on a few files: `gradlew`, `gradle/wrapper/`, `settings.gradle.kts`, `build.gradle.kts`, `gradle/libs.versions.toml` and `gradle.lockfile`. Copy those first and run a Gradle task that downloads the libraries without compiling `src/`, so both downloads land in their own layer. Then copy `src/` and build the jar.
+
+Look for a task that resolves every dependency, and check with `--progress=plain` that a code change leaves that layer `CACHED`. A BuildKit cache mount on the Gradle home folder is another option worth measuring.
+
+The JVM sizes its heap from the memory it sees, so try the image once with a memory limit such as `docker run -m 300m`. The invoices README says which setting keeps the JVM inside the limit.
+</details>
+
+<details>
+<summary>Hint 12, the Ruby gems in two stages</summary>
+
+`Gemfile` and `Gemfile.lock` decide every gem, so copy those two first and run `bundle install`. A code change then leaves that layer `CACHED`.
+
+The compiler and the MySQL client headers are needed only while the gems install. Put them in the build stage only. The final stage needs the compiled gems and the client library they load. A slim Ruby image plus Debian's `libmariadb3` package is enough. Copy only the library file, not the package, and see what MySQL 9.7 says when the service logs in. The support README names the trap.
+
+The tests and WebMock are not needed in production. Look up `bundle config set without`. The Gemfile has one such group, `test`. Also check where Bundler put the gems, because the final stage needs that folder and the setting that points to it.
 </details>
 
 ### Done when, part 2

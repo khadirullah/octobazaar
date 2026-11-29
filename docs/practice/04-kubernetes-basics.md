@@ -1,6 +1,6 @@
 # Task 4: run the services on Kubernetes
 
-Run the nine images on a Kubernetes cluster. For this task, keep the data stores and Kafka outside the cluster, for example in Compose from task 2. Task 5 brings them in.
+Run the twelve images on a Kubernetes cluster. For this task, keep the data stores and Kafka outside the cluster, for example in Compose from task 2. Task 5 brings them in.
 
 In part 1 you get the pods running the plain way. In part 2 you add what keeps them serving while they restart, update and run out of memory.
 
@@ -55,7 +55,7 @@ The `RESTARTS` column counts how many times Kubernetes restarted each container.
 
 ## Part 1, make it work
 
-For each of the nine:
+For each of the twelve:
 
 - A Deployment with one replica, and the settings written straight into it as environment variables.
 - A Service, so the others can reach it by name.
@@ -111,7 +111,15 @@ Each `/api/<service>` path goes to its service, with the path left as it is. Eve
 <details>
 <summary>Hint 5, ConfigMap or Secret</summary>
 
-Service addresses and `LOG_LEVEL` go in a ConfigMap. `JWT_SECRET`, `INTERNAL_TOKEN` and database passwords go in a Secret. A Secret is only base64 encoded, not encrypted, so it must not end up in git. Task 12 handles that properly.
+Service addresses and `LOG_LEVEL` go in a ConfigMap. `JWT_SECRET`, `INTERNAL_TOKEN`, support's `SECRET_KEY_BASE` and database passwords go in a Secret. support refuses to start in production without `SECRET_KEY_BASE`, so its pod shows the missing name in its log. A Secret is only base64 encoded, not encrypted, so it must not end up in git. Task 12 handles that properly.
+</details>
+
+<details>
+<summary>Hint 6, the Kotlin service</summary>
+
+invoices runs on the JVM. It takes a few seconds to start, more with a small CPU limit, so it is one of the slow starters that needs a startup probe. Its heap follows the container's memory limit. Look up `-XX:MaxRAMPercentage` and leave room outside the heap for threads and PDF work.
+
+`INVOICE_DIR` is a plain folder inside the container for now. A new pod starts with an empty folder, so every PDF made before it is gone, while PostgreSQL still lists them. Download an invoice, delete the pod and try again to see the error. Task 5 fixes that with a volume.
 </details>
 
 ### Done when, part 2

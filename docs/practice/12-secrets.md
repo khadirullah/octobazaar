@@ -1,6 +1,6 @@
 # Task 12: secrets in AWS Secrets Manager
 
-Move `JWT_SECRET`, `INTERNAL_TOKEN` and the database passwords out of hand-made Kubernetes Secrets and into AWS Secrets Manager. The cluster reads them from there.
+Move `JWT_SECRET`, `INTERNAL_TOKEN`, support's `SECRET_KEY_BASE` and the database passwords out of hand-made Kubernetes Secrets and into AWS Secrets Manager. The cluster reads them from there.
 
 In part 1 you create the Secrets by hand. In part 2 they come from Secrets Manager, and you change one while the shop runs.
 
@@ -90,7 +90,7 @@ kubectl get secret shop-secrets -o jsonpath='{.data.INTERNAL_TOKEN}' | base64 -d
 <details>
 <summary>Hint 2, rotating INTERNAL_TOKEN</summary>
 
-Six services share `INTERNAL_TOKEN`: users, catalog, cart, orders, payments and notifications. If one restarts with the new value before the others, its calls to `/internal/` paths are refused until the rest catch up. Plan the order of the restarts.
+Seven services share `INTERNAL_TOKEN`: users, catalog, cart, orders, payments, notifications and support. If one restarts with the new value before the others, its calls to `/internal/` paths are refused until the rest catch up. Plan the order of the restarts.
 </details>
 
 ### Done when, part 1
@@ -109,7 +109,13 @@ Six services share `INTERNAL_TOKEN`: users, catalog, cart, orders, payments and 
 <details>
 <summary>Hint 3, rotating JWT_SECRET</summary>
 
-Every login token is signed with `JWT_SECRET`, and six services check it. Change it and every logged-in customer and admin is logged out at once. Try it, and write down what the shop does.
+Every login token is signed with `JWT_SECRET`, and nine services check it. Change it and every logged-in customer and admin is logged out at once. Try it, and write down what the shop does.
+</details>
+
+<details>
+<summary>Hint 4, SECRET_KEY_BASE</summary>
+
+Only support uses `SECRET_KEY_BASE`, and Rails refuses to start in production without it. Find out what support signs or encrypts with it, then decide what a new value would break and how often it needs rotating. Rails documents it in its [security guide](https://guides.rubyonrails.org/security.html).
 </details>
 
 ### Done when, part 2

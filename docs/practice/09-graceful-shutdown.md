@@ -74,7 +74,7 @@ Run it before, during and after the force-delete.
 <details>
 <summary>Hint 3, the normal path</summary>
 
-On SIGTERM, payments, shipping and notifications finish the message in hand and leave the consumer group, so Kafka hands their partitions on at once. orders and cart give running requests up to 20 seconds. Each service README says what it does.
+On SIGTERM, payments, shipping, reviews, invoices and notifications finish the message in hand and leave the consumer group, so Kafka hands their partitions on at once. reviews and invoices first give running requests up to 15 seconds. orders and cart give running requests up to 20 seconds. support reads no Kafka at all. Its web server, Puma, gives running requests up to 15 seconds and then exits. Each service README says what it does.
 
 Now do a plain `kubectl delete pod` and compare the timing.
 </details>

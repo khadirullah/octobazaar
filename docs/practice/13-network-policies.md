@@ -50,6 +50,7 @@ Fill in one cell per caller and target, with what the test printed. Use the heal
 | cart | | | | | |
 | orders | | | | | |
 | payments | | | | | |
+| support | | | | | |
 | web | | | | | |
 
 For a database, test the port from a `busybox` probe pod instead of `curl`:
@@ -89,10 +90,11 @@ Add one allow rule per call the shop needs, and fill in the table after each.
 | cart | catalog |
 | orders | users, cart, catalog |
 | users, payments | notifications |
-| the Ingress | catalog, users, cart, orders, payments, shipping, web, admin |
+| support | orders, notifications |
+| the Ingress | catalog, users, cart, orders, payments, shipping, reviews, invoices, support, web, admin |
 | Prometheus | every `/metrics` |
 
-Each database is reached only by its own service. Kafka is reached by catalog, orders, payments, shipping and notifications.
+Each database is reached only by its own service. MySQL holds two of them, so both users and support reach the MySQL pod. Kafka is reached by catalog, orders, payments, shipping, reviews, invoices and notifications.
 </details>
 
 <details>

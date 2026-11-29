@@ -15,7 +15,7 @@ Stop Kafka while customers are buying. Customers can still place orders, and onc
 
 ## How to measure
 
-**What these numbers mean.** Every shared system fails sometimes, and Kafka is shared by five services. When it fails, the business wants to know two things. Could customers still buy? And did every order come through in the end? A design that keeps selling and catches up afterwards turns an outage into a short delay.
+**What these numbers mean.** Every shared system fails sometimes, and Kafka is shared by seven services. When it fails, the business wants to know two things. Could customers still buy? And did every order come through in the end? A design that keeps selling and catches up afterwards turns an outage into a short delay.
 
 ### 1. Checkouts that worked while Kafka was down
 

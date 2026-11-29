@@ -64,11 +64,12 @@ Move everything in one window:
 
 | Store | Holds | A question to answer |
 |---|---|---|
-| PostgreSQL | orders, payments, shipments | Which RDS version can take it? |
-| MySQL | users and addresses | The same question |
+| PostgreSQL | orders, payments, shipments, reviews, invoice records | Which RDS version can take it? |
+| MySQL | users, addresses and support tickets | The same question |
 | MongoDB | products | Keep MongoDB in the cluster, or move to a managed option that supports what catalog uses? |
 | Redis | carts only | Is losing carts at the switch acceptable? |
 | Kafka | events in flight | How do you make sure no event is left behind? |
+| The invoice folder | one PDF per invoice and credit note | Where do the files live on AWS, and how do you prove every copy matches the checksum in PostgreSQL? |
 </details>
 
 <details>

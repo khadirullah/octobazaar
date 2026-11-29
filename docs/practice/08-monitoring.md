@@ -84,13 +84,29 @@ A short bump is normal. A number that keeps growing means the service cannot rea
 <details>
 <summary>Hint 3, Kafka lag</summary>
 
-Lag is how many messages a consumer group has not read yet. The groups are `catalog`, `orders`, `payments`, `shipping` and `notifications`. High lag on `payments` means customers wait on the "waiting for payment" screen.
+Lag is how many messages a consumer group has not read yet. The groups are `catalog`, `orders`, `payments`, `shipping`, `notifications`, `reviews` and `invoices`. High lag on `payments` means customers wait on the "waiting for payment" screen. High lag on `reviews` means a delivered order waits longer for its "Write a review" button. High lag on `invoices` means a paid order waits longer for its "Download invoice" button.
+</details>
+
+<details>
+<summary>Hint 5, a folder that fills up</summary>
+
+"How full things are" includes disks. invoices writes a PDF for every paid order and every refund, and reports the free space in its folder as `invoices_dir_free_bytes`. When the folder is full, new invoices fail, the service retries the same event, and its lag grows. Alert on the free space before that happens, not on the lag after it.
+
+`invoices_file_errors_total` counts downloads whose PDF is missing or changed on disk. Any rise there is worth a look.
 </details>
 
 <details>
 <summary>Hint 4, how fast an alert can fire</summary>
 
 An alert with `for: 5m` fires only after the condition has held for five minutes. Add the scrape interval and the time Alertmanager waits before it sends. That sum is the fastest your part 2 number can be. Shorter waits mean faster alerts, and more false alarms.
+</details>
+
+<details>
+<summary>Hint 6, an email that never arrives</summary>
+
+When staff reply to a support ticket, support saves the reply first and then asks notifications to email the customer. If that email fails, the reply stays saved and the page shows no error, but the customer never hears about it. support counts each failure in `support_emails_failed_total`, with the email kind as a label. Stop notifications, send a staff reply from the admin app, and find the rise in Prometheus.
+
+`support_order_checks_total` with `result="unavailable"` counts tickets refused because orders did not answer. Think about which of the two a customer would notice first.
 </details>
 
 ### Done when, part 2

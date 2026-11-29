@@ -63,9 +63,11 @@ Run each data store as a Deployment with one replica and no volume, behind a nor
 The products and orders disappear when the pod is replaced. That is the point of part 1. Afterwards, run the setup steps from task 6 or by hand again, so the tables and products come back.
 
 <details>
-<summary>Hint 1, three databases in one PostgreSQL</summary>
+<summary>Hint 1, five databases in one PostgreSQL</summary>
 
-orders, payments and shipping each need their own database and user in the same PostgreSQL. The official image runs scripts from `/docker-entrypoint-initdb.d` on the first start only, when the data folder is empty.
+orders, payments, shipping, reviews and invoices each need their own database and user in the same PostgreSQL. The official image runs scripts from `/docker-entrypoint-initdb.d` on the first start only, when the data folder is empty.
+
+MySQL works the same way with two databases, `users` and `support`, each with its own user. support's tickets go when the MySQL pod goes, like the orders do.
 </details>
 
 ### Done when, part 1
@@ -94,9 +96,18 @@ A Kafka broker tells clients which address to use next. If that address only wor
 For each store, write down who does backups, upgrades and failover in each option. AWS has RDS for PostgreSQL and MySQL, ElastiCache for Redis and MSK for Kafka. For MongoDB, check what Amazon DocumentDB supports against what catalog uses, such as `findOneAndUpdate` and TTL indexes.
 </details>
 
+<details>
+<summary>Hint 4, the invoice PDFs</summary>
+
+invoices is a normal service, but it keeps its PDFs in `INVOICE_DIR`, and PostgreSQL only holds their numbers and checksums. Since task 4 those files vanish with every new pod. Give the folder a persistent volume claim of its own.
+
+Two things to check. The container does not run as root, so a new volume may not be writable, and `/health/ready` stays red until it is. Look up `fsGroup`. And a `ReadWriteOnce` volume can be mounted on one node only, so think about what a second replica would need. Hint 3 in [task 14](14-images-on-s3-cloudfront.md#part-1-make-it-work) comes back to that.
+</details>
+
 ### Done when, part 2
 
 - The product count is still 24 after the MongoDB pod is replaced.
 - The orders count is the same before and after the PostgreSQL pod is replaced.
+- An invoice from before still downloads after the invoices pod is replaced.
 - The smoke test passes.
 - Your comparison table is in your repo.

@@ -73,9 +73,14 @@ The other steps are in the table in hint 1. Run them in an order that works.
 | users | `php bin/migrate.php`, then `php bin/create-admin.php --email=... --password=... --name=...` |
 | payments | `dotnet Octobazaar.Payments.dll migrate` |
 | shipping | `shipping migrate` |
+| reviews | `reviews migrate` |
+| invoices | `java -jar invoices.jar migrate` |
+| support | `bin/rails db:migrate`, with `RAILS_ENV=production` and the same `SECRET_KEY_BASE` as the service, or Rails refuses to start |
 | orders | Flyway runs inside the service when it starts |
 
 The exact paths depend on your images from task 1.
+
+On an empty database, support's step loads `db/schema.rb` in one go and writes no log line for it. Check the `tickets` and `messages` tables in MySQL afterwards instead of the Job's log.
 </details>
 
 ### Done when, part 1
