@@ -153,7 +153,7 @@ It needs bash, curl and jq, and stops at the first step that fails.
 
 ## Practice tasks
 
-[docs/practice](docs/practice/README.md) has eighteen DevOps tasks built on this shop, in learning order. They start with a Dockerfile for every service and end with moving the whole shop from your own machines to AWS. Each task lists its goal, hints you can open one at a time, and checks that prove it works.
+[docs/practice](docs/practice/README.md) has nineteen DevOps tasks built on this shop, in learning order. They start with a Dockerfile for every service, move the whole shop from your own machines to AWS, and end with keeping every version current. Each task lists its goal, hints you can open one at a time, and checks that prove it works.
 
 ## Folder layout
 
@@ -176,7 +176,7 @@ docs/
   architecture.md
   api.md
   events.md
-  practice/         eighteen DevOps tasks
+  practice/         nineteen DevOps tasks
 scripts/
   smoke-test.sh
 ```

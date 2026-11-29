@@ -1,6 +1,6 @@
 # Practice tasks
 
-Eighteen DevOps tasks built on this shop, in learning order. Each one builds on the tasks before it, and each file says which ones it needs.
+Nineteen DevOps tasks built on this shop, in learning order. Each one builds on the tasks before it, and each file says which ones it needs.
 
 Every task has the same parts:
 
@@ -35,6 +35,7 @@ Tasks 9, 11 and 15 have one part only. Task 9 already breaks something and then 
 | 16 | [Build the AWS side with Terraform](16-terraform.md) | Terraform, VPC, EKS, RDS |
 | 17 | [Move the shop from your own machines to AWS](17-move-to-aws.md) | DMS, RDS, MSK, ElastiCache |
 | 18 | [Staging and production](18-two-environments.md) | Kustomize or Helm |
+| 19 | [Keep every version current](19-keep-versions-current.md) | Dependabot or Renovate, endoflife.date |
 
 ## Shared measuring tools
 
