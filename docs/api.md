@@ -4,7 +4,7 @@ Every service follows this file. If code and this file disagree, the code has a 
 
 ## Shared rules
 
-- Every response body is JSON. Every error looks like `{"error": "what went wrong"}`, with a fitting HTTP status.
+- Every response body is JSON, except the PDF downloads of the invoices service. Every error looks like `{"error": "what went wrong"}`, with a fitting HTTP status.
 - Money is a whole number of paise. ₹24,999.00 is `2499900`.
 - Ids go over the wire as strings, even when the database stores a number. A user id looks like `"7"`.
 - Times are ISO 8601 in UTC, such as `"2026-11-28T10:15:00Z"`.
@@ -26,6 +26,9 @@ The browser only ever calls paths that start with `/api/`. Whatever sits in fron
 | `/api/payments/` | payments | 8004 |
 | none | notifications | 8005 |
 | `/api/shipping/` | shipping | 8006 |
+| `/api/reviews/` | reviews | 8007 |
+| `/api/invoices/` | invoices | 8008 |
+| `/api/support/` | support | 8009 |
 
 Paths that start with `/internal/` are for calls between services only. Never route them from the internet. They also need the header `X-Internal-Token` set to the shared `INTERNAL_TOKEN`.
 
@@ -58,14 +61,15 @@ The browser sends it as `Authorization: Bearer <token>`. Every service checks th
 | Variable | Used by | Example |
 |---|---|---|
 | `PORT` | all | see the table above |
-| `JWT_SECRET` | users, catalog, cart, orders, payments, shipping | 32 or more random characters |
-| `INTERNAL_TOKEN` | users, catalog, cart, orders, payments, notifications | random string |
-| `KAFKA_BROKERS` | catalog, orders, payments, shipping, notifications | `localhost:9092` |
+| `JWT_SECRET` | users, catalog, cart, orders, payments, shipping, reviews, invoices, support | 32 or more random characters |
+| `INTERNAL_TOKEN` | users, catalog, cart, orders, payments, notifications, support | random string |
+| `KAFKA_BROKERS` | catalog, orders, payments, shipping, reviews, invoices, notifications | `localhost:9092` |
 | `LOG_LEVEL` | all | `info` |
 | `CATALOG_URL` | cart, orders | `http://localhost:3001` |
 | `USERS_URL` | orders | `http://localhost:8001` |
 | `CART_URL` | orders | `http://localhost:8002` |
-| `NOTIFICATIONS_URL` | users, payments | `http://localhost:8005` |
+| `ORDERS_URL` | support | `http://localhost:8003` |
+| `NOTIFICATIONS_URL` | users, payments, support | `http://localhost:8005` |
 
 Each service README lists its own database variables.
 
@@ -334,6 +338,192 @@ Environment: `PORT`, `DB_URL` (a PostgreSQL URL such as `postgres://shipping:sec
 
 Command: `shipping migrate` creates or updates the tables.
 
+## reviews (Rust, PostgreSQL)
+
+Star ratings and reviews. It has its own PostgreSQL database, `reviews`. Only a customer who received a product can review it, and only once. The service learns who received what from `ORDER_DELIVERED`.
+
+Review, as the public sees it:
+
+```json
+{
+  "id": "12",
+  "productId": "MOB-1001",
+  "authorName": "Demo C.",
+  "rating": 4,
+  "title": "Great value for the price",
+  "text": "The battery lasts two days.",
+  "verifiedPurchase": true,
+  "createdAt": "...",
+  "editedAt": null
+}
+```
+
+`authorName` is the first name and the first letter of the last name, taken from the login token when the review was written. `verifiedPurchase` is always true, because only customers who received the product can write one. `editedAt` stays null until the author changes the review.
+
+The author's own view adds `productName`, `orderId`, `status` and `hiddenReason`. The staff view adds `productName`, `orderId`, `userId`, the full `authorName`, `authorEmail`, `status`, `hiddenReason`, `hiddenAt` and `hiddenBy`. `status` is `VISIBLE` or `HIDDEN`.
+
+Summary:
+
+```json
+{ "average": 4.3, "count": 12, "stars": { "5": 8, "4": 2, "3": 1, "2": 0, "1": 1 } }
+```
+
+Only visible reviews count. `average` is rounded to one decimal, half up, and is null while there are no reviews.
+
+| Method and path | Who | Body | Returns |
+|---|---|---|---|
+| `GET /api/reviews/products/{productId}?page=1&pageSize=10` | anyone | | `{productId, summary, items, page, pageSize, total, totalPages}`, visible reviews only, newest first. `pageSize` is 1 to 50 |
+| `GET /api/reviews/summary?ids=MOB-1001,TV-2001` | anyone | | `{items: [{productId, average, count}]}`, one item per id in the order asked, up to 60 ids. For the stars on product cards |
+| `GET /api/reviews/me/reviews` | logged in | | `{items}`, the customer's own reviews, newest first, hidden ones included |
+| `GET /api/reviews/me/reviewable` | logged in | | `{items: [{productId, productName, orderId, deliveredAt}]}`, products delivered to the customer and not reviewed yet |
+| `POST /api/reviews/me/reviews` | logged in, email verified | `{productId, rating, title, text}` | 201 own review. 403 if the email is not verified, 403 if the product was never delivered to this customer, 409 if they already reviewed it |
+| `PUT /api/reviews/me/reviews/{id}` | logged in, email verified, author | `{rating, title, text}` | own review with `editedAt` set. 404 for anyone else's review |
+| `DELETE /api/reviews/me/reviews/{id}` | logged in, author | | 204. The customer can then write a new review of that product |
+| `GET /api/reviews/admin/reviews?status=&rating=&productId=&page=1&pageSize=20` | admin | | `{items, page, pageSize, total, totalPages}`, newest first. `status` is `VISIBLE` or `HIDDEN`, `rating` is 1 to 5 |
+| `POST /api/reviews/admin/reviews/{id}/hide` | admin | `{reason}`, 3 to 200 characters | staff view. 409 "This review is already hidden" |
+| `POST /api/reviews/admin/reviews/{id}/unhide` | admin | | staff view, with the reason cleared. 409 "This review is not hidden" |
+
+The service checks every review it gets:
+
+- `rating` is a whole number from 1 to 5.
+- `title` is 3 to 80 characters on one line.
+- `text` is 10 to 1000 characters and keeps its line breaks.
+
+Spaces at the ends do not count. The service counts characters, not bytes, so "₹" counts as one. A wrong value gets 400 with a plain message, such as "title must be 3 to 80 characters". A body over 16 KB gets 413.
+
+A hidden review stays hidden when its author edits it. Staff decide when it comes back.
+
+Kafka: reads `order-events` as group `reviews`. `ORDER_DELIVERED` records each product of the order for `data.userId`, once per `eventId`. Every other type is ignored.
+
+Environment: `PORT`, `DB_URL` (a PostgreSQL URL such as `postgres://reviews:secret@localhost:5432/reviews?sslmode=disable`), `KAFKA_BROKERS`, `JWT_SECRET`, `LOG_LEVEL`.
+
+Command: `reviews migrate` creates or updates the tables.
+
+## invoices (Kotlin, PostgreSQL)
+
+Makes a PDF invoice when an order is paid and a PDF credit note when it is refunded. A credit note cancels the amount of an invoice. It has its own PostgreSQL database, `invoices`, for the records, and keeps the PDFs in the folder set by `INVOICE_DIR`.
+
+Document, as the customer sees it:
+
+```json
+{
+  "number": "INV-2026-000042",
+  "kind": "INVOICE",
+  "orderId": "42",
+  "amountPaise": 2499900,
+  "issuedAt": "2026-11-28T10:15:00Z",
+  "invoiceNumber": null,
+  "fileName": "INV-2026-000042.pdf",
+  "sizeBytes": 27635,
+  "sha256": "d3935112bd5a9f7bdb23929405046513719a6ccb69520cc6f1b604473e50d995",
+  "downloadUrl": "/api/invoices/documents/INV-2026-000042/pdf"
+}
+```
+
+`kind` is `INVOICE` or `CREDIT_NOTE`. A credit note has a number such as `CN-2026-000007`, and `invoiceNumber` names the invoice it cancels, or is null when that invoice is not on record. The year in the number is the year of issue in India. `issuedAt` is when the order was paid or refunded. `amountPaise` is the order total, because a refund always returns the whole order.
+
+The staff view adds `userId`, `customerName`, `customerEmail` and `createdAt`, the time the service made the PDF, and its `downloadUrl` points at the admin path.
+
+| Method and path | Who | Body | Returns |
+|---|---|---|---|
+| `GET /api/invoices/me/documents?page=1&pageSize=20` | logged in | | `{items, page, pageSize, total, totalPages}`, the customer's own documents, newest first. `pageSize` is 1 to 50 |
+| `GET /api/invoices/me/orders/{orderId}` | logged in | | `{orderId, items}`, the documents of one of the customer's orders, oldest first. Empty while the order has none yet, and also for someone else's order |
+| `GET /api/invoices/documents/{number}/pdf` | owner or admin | | the PDF, with `Content-Disposition: attachment; filename="INV-2026-000042.pdf"`. 404 for anyone else and for a number that does not exist |
+| `GET /api/invoices/admin/documents?kind=&from=&to=&orderId=&page=1&pageSize=20` | admin | | `{items, page, pageSize, total, totalPages}`, staff view, newest first |
+| `GET /api/invoices/admin/documents/{number}/pdf` | admin | | the PDF, 404 if missing |
+
+The staff filters:
+
+- `kind` is `INVOICE` or `CREDIT_NOTE`.
+- `from` and `to` are dates such as `2026-11-29`, in India time. Both days count.
+- `orderId` is one order.
+
+A wrong value gets 400 with a plain message, such as "kind must be INVOICE or CREDIT_NOTE".
+
+A download reads the PDF from the folder and checks its SHA-256. When the file is gone, or no longer matches, the answer is 500 with a message such as "The PDF of INV-2026-000042 is missing".
+
+Kafka: reads `order-events` as group `invoices`. `ORDER_PAID` makes the order's invoice and `ORDER_REFUNDED` its credit note, from the order snapshot in `data`. Each `eventId` is applied once, and each order gets at most one invoice and one credit note. Every other type is ignored.
+
+Environment: `PORT`, `DB_URL` (a JDBC URL such as `jdbc:postgresql://localhost:5432/invoices`), `DB_USER`, `DB_PASSWORD`, `KAFKA_BROKERS`, `JWT_SECRET`, `INVOICE_DIR`, `LOG_LEVEL`.
+
+Command: `java -jar invoices.jar migrate` creates or updates the tables.
+
+## support (Ruby, Rails, MySQL)
+
+Help tickets. A customer asks a question and staff answer it, back and forth, until the ticket is closed. It has its own MySQL database, `support`.
+
+Ticket, as the customer sees it:
+
+```json
+{
+  "id": "42",
+  "subject": "Where is my parcel?",
+  "category": "delivery",
+  "orderId": "17",
+  "status": "ANSWERED",
+  "createdAt": "...",
+  "lastMessageAt": "...",
+  "lastMessageFrom": "staff",
+  "closedAt": null,
+  "closedBy": null,
+  "reopenUntil": null,
+  "canReply": true,
+  "messageCount": 2,
+  "messages": [
+    { "id": "90", "from": "customer", "authorName": "Demo Customer", "body": "It has been five days.", "createdAt": "..." },
+    { "id": "91", "from": "staff", "authorName": "Octobazaar support", "body": "It arrives tomorrow.", "createdAt": "..." }
+  ]
+}
+```
+
+`category` is `order`, `payment`, `delivery`, `return`, `account` or `other`. `orderId` is null when no order is linked. `from` is `customer` or `staff`. A customer sees every staff message signed "Octobazaar support". Lists leave out `messages`.
+
+The staff view adds `userId`, `customerName` and `customerEmail`, both taken from the login token when the ticket was opened, and shows the real name of the staff member on each message, with `authorId`. It has no `reopenUntil` or `canReply`.
+
+Statuses:
+
+| Status | Means |
+|---|---|
+| `OPEN` | Waiting for staff |
+| `ANSWERED` | Staff replied, waiting for the customer |
+| `CLOSED` | Done. `closedBy` is `customer` or `staff` |
+
+- A staff reply moves `OPEN` or `ANSWERED` to `ANSWERED`.
+- A customer reply moves `ANSWERED` back to `OPEN`.
+- A customer reply opens a `CLOSED` ticket again while now is before `reopenUntil`, 14 days after `closedAt`. After that it gets 409 "This ticket closed more than 14 days ago. Open a new ticket instead", and `canReply` is false.
+- Staff can reopen any closed ticket, however old, and must reopen it before they reply.
+
+| Method and path | Who | Body | Returns |
+|---|---|---|---|
+| `GET /api/support/me/tickets?status=&page=1&pageSize=10` | logged in | | `{items, page, pageSize, total, totalPages}`, own tickets only, newest activity first. `pageSize` is 1 to 50 |
+| `GET /api/support/me/tickets/{id}` | logged in, owner | | ticket with its messages, oldest first. 404 for anyone else's |
+| `POST /api/support/me/tickets` | logged in, email verified | `{subject, category, orderId, message}` | 201 ticket. 403 if the email is not verified. 400 if `orderId` is not one of the customer's orders. 503 if orders cannot answer |
+| `POST /api/support/me/tickets/{id}/messages` | logged in, owner | `{body}` | 201 ticket. 409 after the 14 days |
+| `POST /api/support/me/tickets/{id}/close` | logged in, owner | | ticket, and a `CLOSED` email. 409 "This ticket is already closed" |
+| `GET /api/support/admin/tickets?status=&category=&page=1&pageSize=20` | admin | | `{items, page, pageSize, total, totalPages}`, staff view, newest activity first |
+| `GET /api/support/admin/stats` | admin | | `{open, answered, closed, total}`, for the counts in the inbox |
+| `GET /api/support/admin/tickets/{id}` | admin | | staff view with its messages |
+| `POST /api/support/admin/tickets/{id}/messages` | admin | `{body}` | 201 staff view, and a `STAFF_REPLY` email. 409 "Reopen the ticket before you reply" |
+| `POST /api/support/admin/tickets/{id}/close` | admin | | staff view, and a `CLOSED` email. 409 if already closed |
+| `POST /api/support/admin/tickets/{id}/reopen` | admin | | staff view, now `OPEN`. 409 "This ticket is not closed" |
+
+The service checks every ticket and message it gets:
+
+- `subject` is 3 to 120 characters on one line.
+- `category` is one of the six above.
+- `orderId` is empty or an order number such as `42`.
+- `message` and `body` are 2 to 4000 characters and keep their line breaks.
+
+Spaces at the ends do not count. The service counts characters, not bytes. A wrong value gets 400 with a plain message, such as "subject must be 3 to 120 characters on one line". A body over 64 KB gets 413.
+
+Linking an order: support calls `GET /api/orders/{orderId}` on orders, passing on the customer's own `Authorization` header, the same way orders reads the cart. A 200 for that order means it is theirs. A 404 means it is not, and the ticket is refused with 400 "Order 42 is not one of your orders". Any other answer gets 503 and no ticket is saved. So does no answer, when orders takes over 2 seconds to connect or 5 seconds to reply.
+
+Emails: after a staff reply and after any close, support calls `POST /internal/emails/support` on notifications. The reply or close is saved first. A failed call is logged and counted in `support_emails_failed_total`, and the API still answers with success.
+
+Environment: `PORT`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`, `INTERNAL_TOKEN`, `NOTIFICATIONS_URL`, `ORDERS_URL`, `SECRET_KEY_BASE`, `RAILS_ENV`, `RAILS_MAX_THREADS`, `LOG_LEVEL`.
+
+Command: `bin/rails db:migrate` creates or updates the tables.
+
 ## payments (C#, .NET, PostgreSQL)
 
 This is a fake payment gateway. It accepts only the test cards below and turns away every other card number, even a valid one, so nobody can type a real card into the demo.
@@ -372,8 +562,11 @@ Sends every email over SMTP. It has no database.
 | Method and path | Who | Body | Returns |
 |---|---|---|---|
 | `POST /internal/emails/otp` | users, payments | `{to, name, code, purpose, expiresInMinutes}` | 202 `{status: "sent"}`, or 502 if the mail server refused |
+| `POST /internal/emails/support` | support | `{to, name, ticketNumber, subject, kind, message, closedBy, reopenDays}` | 202 `{status: "sent"}`, or 502 if the mail server refused |
 
 `purpose` is one of `VERIFY_EMAIL`, `RESET_PASSWORD`, `ADMIN_LOGIN`, `CARD_PAYMENT`. Each gets its own subject and wording.
+
+For a support email, `kind` is `STAFF_REPLY` or `CLOSED`. `ticketNumber` is the ticket id, such as `"42"`. `STAFF_REPLY` needs `message`, the reply, which the email quotes. `CLOSED` takes `closedBy`, `customer` or `staff`, and `reopenDays`, 14 by default. Both link to the ticket at `SHOP_URL/help/tickets/{ticketNumber}`.
 
 Kafka: reads `order-events` as group `notifications` and emails the customer on every customer-facing order event: `ORDER_PAID`, `ORDER_CANCELLED` (wording differs when the reason is a failed payment), `ORDER_SHIPPED` (with the courier and tracking number), `ORDER_OUT_FOR_DELIVERY`, `ORDER_DELIVERED` (with the last day to return), `RETURN_WINDOW_EXTENDED`, `RETURN_WINDOW_CHANGED`, `RETURN_REQUESTED`, `RETURN_APPROVED`, `RETURN_REJECTED` and `ORDER_REFUNDED`.
 
@@ -383,8 +576,14 @@ Environment: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_START
 
 ## web and admin (React)
 
-Two separate apps built with Vite. Both call only relative `/api/...` paths. In development, Vite forwards those paths to the services using `CATALOG_URL`, `USERS_URL`, `CART_URL`, `ORDERS_URL` and `PAYMENTS_URL`, which default to localhost and the ports above.
+Two separate apps built with Vite. Both call only relative `/api/...` paths. In development, Vite forwards those paths to the services using `CATALOG_URL`, `USERS_URL`, `CART_URL`, `ORDERS_URL`, `PAYMENTS_URL`, `SHIPPING_URL`, `REVIEWS_URL`, `INVOICES_URL` and `SUPPORT_URL`, which default to localhost and the ports above.
 
 The admin app has a Shipments page that drives the shipping service (ship with a courier, out for delivery, delivered), and a Settings page for the return window. The order page in both apps shows the courier, the tracking number and the last day to return. Once that day passes, the shop hides the return button and says when the window closed.
+
+The shop shows stars on product cards and a reviews section on each product page. A delivered order's page has a "Write a review" or "Edit your review" button for each item. The admin app has a Reviews page to filter reviews, hide one with a reason and show it again.
+
+A paid order's page in the shop has a "Download invoice" button, and a refunded one also "Download credit note". The account page lists every invoice and credit note of the customer. The admin app has an Invoices page with filters and a download button on each row.
+
+The shop has a Help page, linked from the header and the footer, with the customer's tickets, a form to ask a question and a page per ticket with the thread and a reply box. Each order page has "Get help with this order", which opens the form with that order picked. The admin app has a Support page with the inbox, counts per status and a filter by topic, and a page per ticket with the thread, the customer, the order, a reply box, close and reopen.
 
 Both show a strip at the top of every page: "Demo shop. Payments are not real. Never enter a real card."

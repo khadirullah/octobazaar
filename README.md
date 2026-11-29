@@ -1,6 +1,6 @@
 # Octobazaar
 
-An online shop for mobiles, TVs and fashion, split into nine services written in seven languages. It has sign up with email OTP, saved addresses, a cart, checkout with a fake card gateway, shipping with courier tracking, cancel and return with refunds, an email for every step, and a separate admin panel.
+An online shop for mobiles, TVs and fashion, split into twelve services written in ten languages. It has sign up with email OTP, saved addresses, a cart, checkout with a fake card gateway, shipping with courier tracking, cancel and return with refunds, product reviews from customers who received the product, a PDF invoice for every paid order and a credit note for every refund, help tickets between customers and staff, an email for every step, and a separate admin panel.
 
 > [!WARNING]
 > This is a demo shop. Payments are not real. The payment service accepts only the test cards listed below and refuses every other card number. Never enter a real card.
@@ -19,9 +19,12 @@ The repo holds the application code only. Building images, running the stack, Ku
 | [orders](services/orders) | Java, Spring Boot | Maven | PostgreSQL | 8003 | Checkout, order status, cancel, return |
 | [payments](services/payments) | C#, .NET | dotnet CLI | PostgreSQL | 8004 | Fake card gateway, card OTP, refunds |
 | [shipping](services/shipping) | Go | go | PostgreSQL | 8006 | Shipments, couriers, tracking numbers, delivery |
-| [notifications](services/notifications) | Python | pip | | 8005 | OTP and order emails over SMTP |
+| [reviews](services/reviews) | Rust | cargo | PostgreSQL | 8007 | Star ratings and reviews, hiding by staff |
+| [invoices](services/invoices) | Kotlin, Ktor | Gradle | PostgreSQL, a folder of PDFs | 8008 | PDF invoices and credit notes |
+| [support](services/support) | Ruby, Rails | Bundler | MySQL | 8009 | Help tickets between customers and staff |
+| [notifications](services/notifications) | Python | pip | | 8005 | OTP, order and support emails over SMTP |
 
-Kafka carries the order, payment and shipment events between the services. Each folder has its own README with its settings, its commands and its tests.
+Kafka carries the order, payment and shipment events between the services. The reviews service reads the delivery events to know who received what. The invoices service reads the payment and refund events and writes a PDF for each one. The support service uses no Kafka. It asks orders over HTTP whether a linked order is the customer's, and asks notifications to send its emails. Each folder has its own README with its settings, its commands and its tests.
 
 ```mermaid
 flowchart TB
@@ -36,6 +39,9 @@ flowchart TB
     router --> orders[orders<br/>Java Spring Boot]
     router --> payments[payments<br/>C# .NET]
     router --> shipping[shipping<br/>Go]
+    router --> reviews[reviews<br/>Rust]
+    router --> invoices[invoices<br/>Kotlin Ktor]
+    router --> support[support<br/>Ruby Rails]
 
     catalog --- mongo[(MongoDB<br/>products)]
     users --- mysql[(MySQL<br/>users, addresses, OTPs)]
@@ -43,6 +49,10 @@ flowchart TB
     orders --- pgOrders[(PostgreSQL<br/>orders db)]
     payments --- pgPayments[(PostgreSQL<br/>payments db)]
     shipping --- pgShipping[(PostgreSQL<br/>shipping db)]
+    reviews --- pgReviews[(PostgreSQL<br/>reviews db)]
+    invoices --- pgInvoices[(PostgreSQL<br/>invoices db)]
+    invoices --- pdfFolder[(Folder<br/>invoice PDFs)]
+    support --- mysqlSupport[(MySQL<br/>support db)]
 
     notifications[notifications<br/>Python] --> smtp[[SMTP server<br/>Mailpit, Gmail or SES]]
 ```
@@ -63,6 +73,9 @@ More detail:
 6. Follow the order from paid to shipped to out for delivery to delivered, with the courier and tracking number, and an email at every step.
 7. Cancel before it ships and get a refund, or return it before the return window closes. The order page counts down the days left and hides the return button once the window has passed.
 8. Reset a forgotten password with an email code.
+9. Rate a delivered product from 1 to 5 stars with a title and a review, then change or delete it later. Product cards and pages show the stars, and every review says "Verified purchase".
+10. Download the PDF invoice of a paid order, and the credit note after a refund, from the order page or the account page.
+11. Ask support a question from the Help page, or from an order page with "Get help with this order". Follow the answers on the ticket page and by email, reply, and close the ticket. A reply within 14 days opens a closed ticket again.
 
 ## What an admin can do
 
@@ -73,6 +86,9 @@ More detail:
 5. Cancel orders, approve or reject returns, and give one order extra days to return.
 6. Set the return window for every order delivered from now on. It is 7 days by default.
 7. List users and make another user an admin.
+8. Read every review, filter by status or stars, hide one with a reason and show it again. A hidden review no longer counts in the product's rating.
+9. List every invoice and credit note, filter by kind, dates or order number, and download any PDF.
+10. Work the Support inbox, with counts per status and a filter by topic. Open a ticket to see the customer, the linked order and the thread, then reply, close or reopen it.
 
 ## Test cards
 
@@ -106,24 +122,26 @@ Start these first. The versions are the ones the last full test run used.
 | Store | Notes |
 |---|---|
 | MongoDB 9.0 | Database `catalog` |
-| MySQL 9.7, the current long-term support release | Database `users` |
+| MySQL 9.7, the current long-term support release | Databases `users` and `support`, each with its own user |
 | Redis 8 | For carts |
-| PostgreSQL 19 | Databases `orders`, `payments` and `shipping`, each with its own user |
+| PostgreSQL 19 | Databases `orders`, `payments`, `shipping`, `reviews` and `invoices`, each with its own user |
 | Kafka 4.4 | Topics `order-events`, `payment-events` and `shipment-events` |
 | Mailpit or another SMTP server | SMTP on 1025, web page on 8025 for Mailpit |
+| A folder for invoices | The PDFs, at the path in `INVOICE_DIR`. It must exist and be writable, and it must outlive the service |
 
 Then each service, in this order. Every service reads its settings from environment variables listed in its README and its `.env.example`.
 
 1. **catalog**. Run `npm run build`, then `npm run seed` once to load 24 sample products, then start it.
 2. **users**. Run `php bin/migrate.php`, then start it. Make the first admin with `php bin/create-admin.php`.
-3. **notifications**, **cart**, **payments**, **shipping** and **orders**. Payments and shipping each have a `migrate` command. Orders runs its Flyway migrations when it starts.
-4. **web** and **admin**. In development, Vite forwards `/api/...` to the services.
+3. **notifications**, **cart**, **payments**, **shipping**, **reviews**, **invoices** and **orders**. Payments, shipping, reviews and invoices each have a `migrate` command. Orders runs its Flyway migrations when it starts.
+4. **support**, after orders and notifications. Run `bin/rails db:migrate`, then start it. In production it also needs `SECRET_KEY_BASE`.
+5. **web** and **admin**. In development, Vite forwards `/api/...` to the services.
 
-All services must share the same `JWT_SECRET` and `INTERNAL_TOKEN`.
+All services must share the same `JWT_SECRET` and `INTERNAL_TOKEN`. `SECRET_KEY_BASE` belongs to support alone.
 
 ## Checking a deployment
 
-`scripts/smoke-test.sh` signs up a new customer, reads the OTP from Mailpit, buys with three different test cards, cancels, and checks stock, refunds and emails. It also checks that a declined card puts the item back in the cart. Given an admin login, it also ships, delivers and returns an order.
+`scripts/smoke-test.sh` signs up a new customer, reads the OTP from Mailpit, buys with three different test cards, cancels, and checks stock, refunds and emails. It also checks that a declined card puts the item back in the cart. It also checks the invoice and credit note of the cancelled order. Given an admin login, it also ships and delivers an order, reviews the delivered product, hides and shows the review, then deletes it so no test review stays on the shop, lists and downloads the invoices as staff, opens a support ticket about the order that staff answer and close, then returns the order.
 
 ```bash
 BASE_URL=http://localhost:5173 MAILPIT_URL=http://localhost:8025 \
@@ -150,6 +168,9 @@ services/
   orders/           Java
   payments/         C#
   shipping/         Go
+  reviews/          Rust
+  invoices/         Kotlin
+  support/          Ruby
   notifications/    Python
 docs/
   architecture.md

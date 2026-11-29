@@ -1,6 +1,6 @@
 # Architecture
 
-Nine services in seven languages. Each one owns its data, and no service reads another service's database. Services talk in two ways:
+Twelve services in ten languages. Each one owns its data, and no service reads another service's database. Services talk in two ways:
 
 - HTTP, when the caller needs an answer right now. Checkout must know the stock was reserved before it saves an order.
 - Kafka events, when the work can happen a moment later. The customer does not wait on screen for the confirmation email.
@@ -22,6 +22,9 @@ flowchart TB
     router --> orders[orders<br/>Java Spring Boot]
     router --> payments[payments<br/>C# .NET]
     router --> shipping[shipping<br/>Go]
+    router --> reviews[reviews<br/>Rust]
+    router --> invoices[invoices<br/>Kotlin Ktor]
+    router --> support[support<br/>Ruby Rails]
 
     catalog --- mongo[(MongoDB<br/>products)]
     users --- mysql[(MySQL<br/>users, addresses, OTPs)]
@@ -29,6 +32,10 @@ flowchart TB
     orders --- pgOrders[(PostgreSQL<br/>orders db)]
     payments --- pgPayments[(PostgreSQL<br/>payments db)]
     shipping --- pgShipping[(PostgreSQL<br/>shipping db)]
+    reviews --- pgReviews[(PostgreSQL<br/>reviews db)]
+    invoices --- pgInvoices[(PostgreSQL<br/>invoices db)]
+    invoices --- pdfFolder[(Folder<br/>invoice PDFs)]
+    support --- mysqlSupport[(MySQL<br/>support db)]
 
     notifications[notifications<br/>Python] --> smtp[[SMTP server<br/>Mailpit, Gmail or SES]]
 ```
@@ -47,7 +54,11 @@ flowchart LR
     orders -- "reserve and release stock" --> catalog
     users -- "sign-up, reset and admin OTP" --> notifications[notifications]
     payments[payments] -- "card OTP" --> notifications
+    support[support] -- "is this order the customer's?" --> orders
+    support -- "reply and closed emails" --> notifications
 ```
+
+support passes on the customer's own login token when it asks orders, so orders answers exactly as it would answer the customer. It never needs a list of who bought what.
 
 ## Kafka
 
@@ -63,6 +74,8 @@ flowchart LR
     orderEvents -- "put stock back" --> catalog[catalog]
     orderEvents -- "open or cancel a shipment" --> shipping
     orderEvents -- "send order emails" --> notifications[notifications]
+    orderEvents -- "who received what" --> reviews[reviews]
+    orderEvents -- "paid and refunded, for the PDFs" --> invoices[invoices]
     paymentEvents -- "paid, failed, refunded" --> orders
     shipmentEvents -- "shipped, out for delivery, delivered" --> orders
 ```
@@ -71,17 +84,22 @@ flowchart LR
 
 | Service | Language | Owns | Calls | Kafka |
 |---|---|---|---|---|
-| web | React | | catalog, users, cart, orders, payments | |
-| admin | React | | catalog, users, orders, shipping | |
+| web | React | | catalog, users, cart, orders, payments, reviews, invoices, support | |
+| admin | React | | catalog, users, orders, shipping, reviews, invoices, support | |
 | catalog | TypeScript, Express | MongoDB | | reads `order-events` |
 | users | PHP | MySQL | notifications | |
 | cart | Python, FastAPI | Redis | catalog | |
 | orders | Java, Spring Boot | PostgreSQL `orders` | users, cart, catalog | writes `order-events`, reads `payment-events` and `shipment-events` |
 | payments | C#, .NET | PostgreSQL `payments` | notifications | reads `order-events`, writes `payment-events` |
 | shipping | Go | PostgreSQL `shipping` | | reads `order-events`, writes `shipment-events` |
+| reviews | Rust | PostgreSQL `reviews` | | reads `order-events` |
+| invoices | Kotlin, Ktor | PostgreSQL `invoices` and a folder of PDFs | | reads `order-events` |
+| support | Ruby, Rails | MySQL `support` | orders, notifications | |
 | notifications | Python | | SMTP server | reads `order-events` |
 
-The three PostgreSQL databases can live on one server, each with its own user. The services must still never share a database.
+The five PostgreSQL databases can live on one server, each with its own user. So can the two MySQL databases, `users` and `support`. The services must still never share a database.
+
+invoices is the only service that writes files. Its PDFs live in the folder set by `INVOICE_DIR`, and only there, so that folder needs a volume that outlives the container, and a backup that takes it together with the database.
 
 ## Protocols
 
@@ -90,20 +108,22 @@ Octobazaar uses no gRPC and no WebSocket. Every call between services is plain H
 ```mermaid
 flowchart LR
     browser([Browser]) -- "HTTP, REST, JSON<br/>Authorization: Bearer token" --> router[Router]
-    router -- "HTTP, REST, JSON" --> services[catalog, users, cart,<br/>orders, payments, shipping]
+    router -- "HTTP, REST, JSON" --> services[catalog, users, cart,<br/>orders, payments, shipping,<br/>reviews, invoices, support]
 
     orders -- "HTTP, JSON<br/>/internal + X-Internal-Token" --> catalogInt[catalog, users]
     orders -- "HTTP, JSON<br/>user's token passed on" --> cartInt[cart]
     cartInt -- "HTTP, JSON" --> catalogPub[catalog]
-    usersPay[users, payments] -- "HTTP, JSON<br/>/internal + X-Internal-Token" --> notifications
+    usersPay[users, payments, support] -- "HTTP, JSON<br/>/internal + X-Internal-Token" --> notifications
+    supportOrders[support] -- "HTTP, JSON<br/>customer's token passed on" --> ordersPub[orders]
 
     producers[orders, payments,<br/>shipping] -- "Kafka protocol, TCP 9092<br/>JSON messages" --> kafka{{Kafka}}
-    kafka -- "Kafka protocol, TCP 9092" --> consumers[orders, payments, catalog,<br/>shipping, notifications]
+    kafka -- "Kafka protocol, TCP 9092" --> consumers[orders, payments, catalog,<br/>shipping, notifications, reviews,<br/>invoices]
 
     catalogDb[catalog] -- "MongoDB wire, 27017" --> mongo[(MongoDB)]
-    usersDb[users] -- "MySQL protocol, 3306" --> mysql[(MySQL)]
+    usersDb[users, support] -- "MySQL protocol, 3306" --> mysql[(MySQL)]
     cartDb[cart] -- "RESP, 6379" --> redis[(Redis)]
-    pgUsers[orders, payments,<br/>shipping] -- "PostgreSQL wire, 5432" --> postgres[(PostgreSQL)]
+    pgUsers[orders, payments,<br/>shipping, reviews, invoices] -- "PostgreSQL wire, 5432" --> postgres[(PostgreSQL)]
+    invoicesFiles[invoices] -- "file system, a mounted volume" --> pdfFolder[(PDF folder)]
     notifications -- "SMTP, 1025 or 587 STARTTLS" --> smtp[[Mail server]]
     prometheus([Prometheus]) -. "HTTP scrape, GET /metrics" .-> services
 ```
@@ -111,11 +131,12 @@ flowchart LR
 | Between | Protocol | Port | Format |
 |---|---|---|---|
 | Browser to services, through the router | HTTP, REST | 80 or 443 at the router | JSON. The login token rides in `Authorization: Bearer` |
-| Service to service, when the caller needs an answer now | HTTP, REST | the service ports, 3001 to 8006 | JSON. `/internal/` paths also need `X-Internal-Token` |
+| Service to service, when the caller needs an answer now | HTTP, REST | the service ports, 3001 to 8009 | JSON. `/internal/` paths also need `X-Internal-Token` |
 | Services and Kafka | Kafka's binary protocol over TCP | 9092 | Each message value is a JSON string, the key is the order id |
 | catalog and MongoDB | MongoDB wire protocol | 27017 | BSON |
-| users and MySQL | MySQL client protocol | 3306 | SQL |
-| orders, payments, shipping and PostgreSQL | PostgreSQL wire protocol | 5432 | SQL |
+| users, support and MySQL | MySQL client protocol | 3306 | SQL. MySQL 9.7 logs users in with `caching_sha2_password` only |
+| orders, payments, shipping, reviews, invoices and PostgreSQL | PostgreSQL wire protocol | 5432 | SQL |
+| invoices and its PDF folder | The file system, on a mounted volume | none | PDF files |
 | cart and Redis | RESP, the Redis protocol | 6379 | Redis commands |
 | notifications and the mail server | SMTP | 1025 for Mailpit, 587 with STARTTLS for Gmail or SES | Email |
 | Prometheus and every service except users | HTTP | each service port | Prometheus text format at `/metrics` |
@@ -141,6 +162,9 @@ flowchart LR
     router -- "/api/orders" --> orders
     router -- "/api/payments/" --> payments
     router -- "/api/shipping/" --> shipping
+    router -- "/api/reviews/" --> reviews
+    router -- "/api/invoices/" --> invoices
+    router -- "/api/support/" --> support
     router -. "/internal/ never routed" .-x blocked[[blocked]]
 
     staffOnly([Staff only, for example your IP]) --> adminRouter[Admin router]
@@ -167,6 +191,7 @@ sequenceDiagram
     participant CT as cart
     participant CA as catalog
     participant K as Kafka
+    participant I as invoices
 
     C->>W: Enters card number, expiry, CVV
     W->>P: POST /api/payments/tokens
@@ -196,6 +221,8 @@ sequenceDiagram
     O->>K: ORDER_PAID
     K->>N: ORDER_PAID
     N-->>C: Order confirmation email
+    K->>I: ORDER_PAID
+    I->>I: Invoice PDF
 
     loop every 2 seconds
         W->>O: GET /api/orders/{id}
@@ -243,6 +270,101 @@ sequenceDiagram
 
 The return window comes from the admin Settings page, 7 days by default. Each order keeps the last day it got at delivery, so a later change to the setting does not move it. An admin can still give one order extra days, which sends the customer an email.
 
+## Reviews
+
+Only a customer who received a product can review it. The reviews service learns that from Kafka, so the shop never asks orders who bought what.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor C as Customer
+    actor A as Admin
+    participant W as web
+    participant K as Kafka
+    participant R as reviews
+
+    K->>R: ORDER_DELIVERED on order-events
+    R->>R: Record each product for this customer and order
+    C->>W: Opens the delivered order
+    W->>R: GET /api/reviews/me/reviewable
+    R-->>W: Products not reviewed yet
+    C->>W: Picks 4 stars, writes a title and a review
+    W->>R: POST /api/reviews/me/reviews
+    R-->>W: 201 review, VISIBLE
+    W->>R: GET /api/reviews/summary?ids=... for product cards
+    A->>R: POST /api/reviews/admin/reviews/{id}/hide {reason}
+    R->>R: HIDDEN, out of the average and the product page
+```
+
+A delivery reaches the reviews service a moment after the order shows "Delivered". Until then the order page says reviews open soon, and checks again every 2 seconds for a few tries.
+
+## Invoices
+
+Every paid order gets a PDF invoice, and every refund a PDF credit note that cancels it. The invoices service makes both from the order snapshot in the Kafka event, so it never calls orders.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor C as Customer
+    actor A as Admin
+    participant W as web
+    participant K as Kafka
+    participant I as invoices
+    participant F as PDF folder
+
+    K->>I: ORDER_PAID on order-events
+    I->>I: Next invoice number, INV-2026-000042
+    I->>F: Write 2026/11/INV-2026-000042.pdf
+    I->>I: Save number, path, size and SHA-256
+    C->>W: Opens the order
+    W->>I: GET /api/invoices/me/orders/{id}
+    I-->>W: The invoice
+    C->>W: Download invoice
+    W->>I: GET /api/invoices/documents/INV-2026-000042/pdf
+    I->>F: Read the file, check its SHA-256
+    I-->>W: The PDF
+    K->>I: ORDER_REFUNDED, after a cancel or a return
+    I->>F: Write CN-2026-000007.pdf, naming INV-2026-000042
+    A->>I: GET /api/invoices/admin/documents?orderId=42
+```
+
+The order page asks a moment after the order changes, so it may find nothing yet. It checks again every 2 seconds for a few tries, the same as the reviews section.
+
+## Support tickets
+
+A customer asks a question, staff answer, and each side can reply until the ticket is closed. support saves every change in MySQL first and emails second, so a failed email never loses a reply.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor C as Customer
+    actor A as Admin
+    participant W as web
+    participant S as support
+    participant O as orders
+    participant N as notifications
+
+    C->>W: Get help with this order
+    W->>S: POST /api/support/me/tickets {subject, category, orderId, message}
+    S->>O: GET /api/orders/{orderId}, with the customer's token
+    O-->>S: 200, the order is theirs
+    S->>S: Save the ticket, OPEN
+    S-->>W: 201 ticket
+    A->>S: POST /api/support/admin/tickets/{id}/messages {body}
+    S->>S: Save the reply, ANSWERED
+    S->>N: POST /internal/emails/support, STAFF_REPLY
+    N-->>C: Email with the reply
+    C->>W: Replies on the ticket page
+    W->>S: POST /api/support/me/tickets/{id}/messages
+    S->>S: OPEN again
+    A->>S: POST /api/support/admin/tickets/{id}/close
+    S->>S: CLOSED
+    S->>N: POST /internal/emails/support, CLOSED
+    N-->>C: Email, the ticket is closed
+```
+
+A customer reply within 14 days of the close opens the ticket again. After that the customer opens a new one. When orders cannot answer, no ticket is saved and the customer gets 503 and can try again. When notifications cannot answer, the reply or close stays saved, the error is logged, and `support_emails_failed_total` goes up.
+
 ## Cancel before shipping
 
 A customer can cancel while the order is `PAID`, before it leaves the warehouse.
@@ -257,6 +379,7 @@ sequenceDiagram
     participant S as shipping
     participant P as payments
     participant N as notifications
+    participant I as invoices
 
     C->>O: POST /api/orders/{id}/cancel
     O->>O: CANCELLED, refund PENDING
@@ -275,6 +398,8 @@ sequenceDiagram
     O->>K: ORDER_REFUNDED
     K->>N: ORDER_REFUNDED
     N-->>C: Refund email
+    K->>I: ORDER_REFUNDED
+    I->>I: Credit note for the invoice
 ```
 
 ## Return and refund
@@ -291,6 +416,7 @@ sequenceDiagram
     participant CA as catalog
     participant P as payments
     participant N as notifications
+    participant I as invoices
 
     C->>O: POST /api/orders/{id}/return {reason}
     O->>O: Window open? Then RETURN_REQUESTED
@@ -319,6 +445,8 @@ sequenceDiagram
         O->>K: ORDER_REFUNDED
         K->>N: ORDER_REFUNDED
         N-->>C: Refund email
+        K->>I: ORDER_REFUNDED
+        I->>I: Credit note for the invoice
     end
 ```
 
@@ -328,9 +456,12 @@ A request after the window has closed gets 409 with the date it closed, and the 
 
 | Choice | What you practise |
 |---|---|
-| Seven languages, six build tools | Multi-stage Dockerfiles for npm, Composer, pip, Maven, the dotnet CLI and Go, with a TypeScript compile step for catalog |
+| Ten languages, nine build tools | Multi-stage Dockerfiles for npm, Composer, pip, Maven, the dotnet CLI, Go, cargo, Gradle and Bundler, with a TypeScript compile step for catalog |
 | A Go service with no cgo | A static binary that runs from a `scratch` or distroless image of a few MB |
+| A Rust service with librdkafka inside | A slow first compile, and caching the dependency build in its own layer so a code change rebuilds in seconds. A C library built with cmake in the build stage. A binary of about 10 MB in a slim final image |
+| A Ruby on Rails service on MySQL | Gems that compile C code while they install, so the build stage needs a compiler and the MySQL client headers. The client library, with its `caching_sha2_password` plugin, kept in the final image without the compiler. `SECRET_KEY_BASE`, a secret only this service has, that stops production from starting when it is missing. Migrations as a separate `bin/rails db:migrate` step. A test suite that needs a real MySQL database in CI |
 | Five stateful stores | StatefulSets, persistent volumes, backups, what happens to data when a pod moves |
+| A Kotlin service built with Gradle that writes PDFs to a folder | The Gradle wrapper, which downloads Gradle itself on the first build. Caching the dependency download in its own layer. A fat jar, one jar with every library, on a JRE-only image. Memory limits for a JVM in a container. A service that writes files, so it needs a persistent volume, the right owner on it, a backup, and later a move to S3 |
 | Kafka between services | Topics, partitions, consumer groups, lag, what a consumer does after a restart |
 | `/internal/` paths with a shared token | Network policies and keeping paths off the Ingress |
 | Health and readiness on every service | Liveness and readiness probes, and how they differ |

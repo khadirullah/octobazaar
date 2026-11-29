@@ -4,7 +4,7 @@ Octobazaar uses three Kafka topics. Create all three before you start the servic
 
 | Topic | Written by | Key | Read by |
 |---|---|---|---|
-| `order-events` | orders | order id | payments, catalog, shipping, notifications |
+| `order-events` | orders | order id | payments, catalog, shipping, notifications, reviews, invoices |
 | `payment-events` | payments | order id | orders |
 | `shipment-events` | shipping | order id | orders |
 
@@ -55,18 +55,18 @@ Every message is one JSON object with the same outer shape.
 | Type | When | Who acts on it |
 |---|---|---|
 | `ORDER_CREATED` | Checkout saved the order as `PENDING_PAYMENT` | payments charges the card |
-| `ORDER_PAID` | payments said the charge worked | shipping opens a shipment, notifications sends the confirmation |
+| `ORDER_PAID` | payments said the charge worked | shipping opens a shipment, notifications sends the confirmation, invoices makes the invoice |
 | `ORDER_CANCELLED` | The customer or an admin cancelled, or the payment failed | catalog puts the stock back, shipping cancels a shipment not yet sent, notifications emails |
 | `ORDER_SHIPPED` | shipping said the parcel left with the courier | notifications emails the courier and tracking number |
 | `ORDER_OUT_FOR_DELIVERY` | shipping said the parcel is on the way today | notifications emails |
-| `ORDER_DELIVERED` | shipping said the parcel was delivered | notifications emails, with the last day to return |
+| `ORDER_DELIVERED` | shipping said the parcel was delivered | notifications emails, with the last day to return. reviews lets the customer review each product in `items` |
 | `RETURN_WINDOW_EXTENDED` | An admin gave one order more days to return | notifications emails the new last day |
 | `RETURN_WINDOW_CHANGED` | An admin set one order's last day with the test tool | notifications emails the new last day, or that the window has closed when it is in the past |
 | `RETURN_REQUESTED` | The customer asked to return it | notifications emails |
 | `RETURN_APPROVED` | An admin approved the return | catalog puts the stock back, notifications emails |
 | `RETURN_REJECTED` | An admin rejected the return | notifications emails the reason, and while the window is open, the last day to ask again |
 | `REFUND_REQUESTED` | A paid order was cancelled or returned | payments records the refund |
-| `ORDER_REFUNDED` | payments said the refund worked | notifications emails |
+| `ORDER_REFUNDED` | payments said the refund worked | notifications emails, invoices makes the credit note |
 
 ## payment-events
 
