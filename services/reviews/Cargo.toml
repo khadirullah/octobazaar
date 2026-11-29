@@ -1,0 +1,27 @@
+[package]
+name = "reviews"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Product reviews for the Octobazaar shop"
+license = "MIT"
+publish = false
+
+[dependencies]
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "matched-path", "query", "tokio"] }
+chrono = { version = "=0.4.45", default-features = false, features = ["clock", "serde", "std"] }
+jsonwebtoken = { version = "=12.0.0", default-features = false, features = ["rust_crypto"] }
+prometheus = { version = "=0.14.0", default-features = false, features = ["process"] }
+rdkafka = { version = "=0.40.0", default-features = false, features = ["cmake-build", "libz-static", "tokio"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+sqlx = { version = "=0.9.1", default-features = false, features = ["chrono", "derive", "macros", "migrate", "postgres", "runtime-tokio", "tls-rustls-ring-webpki"] }
+tokio = { version = "=1.54.1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt", "std"] }
+
+[dev-dependencies]
+tower = { version = "=0.5.3", default-features = false, features = ["util"] }
+
+[profile.release]
+strip = true

@@ -19,7 +19,7 @@ __pycache__/
 venv/
 .pytest_cache/
 
-# Java
+# Java and Rust build output
 target/
 
 # .NET. Scoped to payments, because users/bin holds PHP commands.

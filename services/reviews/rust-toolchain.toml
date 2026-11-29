@@ -1,0 +1,6 @@
+# The exact Rust version this service is built and tested with. rustup reads
+# this file and downloads that version first if it is missing, so keep it equal
+# to the version in the build image, or every build downloads a toolchain.
+[toolchain]
+channel = "1.100.0"
+profile = "minimal"
