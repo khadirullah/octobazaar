@@ -210,7 +210,8 @@ def test_rejected_email_reads_well_without_a_last_day():
     )
 
     assert "again until" not in body
-    assert "Reply to this email" in body
+    assert "Get help with this order" in body
+    assert "Reply to this email" not in body
 
 
 @pytest.mark.parametrize(
@@ -236,3 +237,36 @@ def test_formats_dates_in_india_time(iso_time, expected):
 )
 def test_deadline_has_the_time_of_day_in_india(iso_time, expected):
     assert templates.format_india_deadline(iso_time) == expected
+
+
+@pytest.mark.parametrize("kind", templates.SUPPORT_KINDS)
+def test_every_support_email_names_the_ticket_links_it_and_ends_with_the_demo_line(kind):
+    subject, body = templates.support_email(
+        "Demo", "42", "Where is my parcel?", kind, "https://shop.example.com", message="It arrives tomorrow.", closed_by="staff"
+    )
+
+    assert "#42" in subject
+    assert body.startswith("Hi Demo,")
+    assert '"Where is my parcel?"' in body
+    assert "https://shop.example.com/help/tickets/42" in body
+    assert body.rstrip().endswith(templates.DEMO_LINE)
+
+
+def test_staff_reply_email_quotes_every_line_of_the_reply():
+    _, body = templates.support_email(
+        "Demo", "42", "Refund", "STAFF_REPLY", "https://shop.example.com", message="Line one\n\nLine three"
+    )
+
+    assert "> Line one\n>\n> Line three" in body
+    assert "Replies to this email do not reach us." in body
+
+
+def test_closed_email_says_who_closed_it_and_how_long_it_can_reopen():
+    _, by_staff = templates.support_email("Demo", "42", "Refund", "CLOSED", "https://shop.example.com", closed_by="staff", reopen_days=14)
+    _, by_customer = templates.support_email("", "42", "Refund", "CLOSED", "https://shop.example.com", closed_by="customer", reopen_days=1)
+
+    assert "We closed your ticket #42" in by_staff
+    assert "within 14 days" in by_staff
+    assert by_customer.startswith("Hi there,")
+    assert "You closed your ticket #42" in by_customer
+    assert "within 1 day and" in by_customer
