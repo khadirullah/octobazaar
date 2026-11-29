@@ -22,6 +22,13 @@ venv/
 # Java and Rust build output
 target/
 
+# Gradle and Kotlin, scoped to invoices. Its build output, Gradle's own cache
+# folder and the local PDF folder from .env.example.
+services/invoices/build/
+services/invoices/.gradle/
+services/invoices/.kotlin/
+services/invoices/invoice-files/
+
 # .NET. Scoped to payments, because users/bin holds PHP commands.
 services/payments/**/bin/
 services/payments/**/obj/

@@ -1,0 +1,13 @@
+<!-- JSON lines on stdout. The service's own loggers follow LOG_LEVEL, set in
+     Main.kt. The libraries log only warnings and errors. -->
+<configuration>
+    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder class="com.octobazaar.invoices.JsonLogEncoder"/>
+    </appender>
+
+    <logger name="com.octobazaar.invoices" level="INFO"/>
+
+    <root level="WARN">
+        <appender-ref ref="STDOUT"/>
+    </root>
+</configuration>
