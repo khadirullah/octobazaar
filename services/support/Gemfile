@@ -1,0 +1,30 @@
+source "https://rubygems.org"
+
+# Exact versions, so every build installs the same gems. Gemfile.lock pins
+# everything these pull in.
+
+# Three parts of Rails instead of the whole "rails" gem. The service needs the
+# app framework, HTTP routing and controllers, and Active Record for MySQL.
+# Mail, websockets, file uploads, background jobs and the asset pipeline are
+# never installed.
+gem "railties", "8.1.4.1"
+gem "actionpack", "8.1.4.1"
+gem "activerecord", "8.1.4.1"
+
+# The MySQL driver. It compiles a C extension against the MySQL or MariaDB
+# client library when it installs.
+gem "mysql2", "0.5.7"
+
+# The web server. It stops cleanly on SIGTERM.
+gem "puma", "8.1.3"
+
+# Checks the login tokens the users service signs.
+gem "jwt", "3.3.2"
+
+# Prometheus metrics at /metrics.
+gem "prometheus-client", "5.0.0"
+
+group :test do
+  # Fakes the HTTP calls to orders and notifications in the tests.
+  gem "webmock", "4.0.0"
+end

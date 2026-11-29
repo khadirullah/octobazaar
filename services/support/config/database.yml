@@ -1,0 +1,28 @@
+# MySQL settings come from environment variables only. See the README.
+default: &default
+  adapter: mysql2
+  encoding: utf8mb4
+  collation: utf8mb4_0900_ai_ci
+  host: <%= ENV.fetch("DB_HOST", "127.0.0.1") %>
+  port: <%= ENV.fetch("DB_PORT", "3306") %>
+  username: <%= ENV.fetch("DB_USER", "support") %>
+  password: <%= ENV["DB_PASSWORD"] %>
+  # One connection per Puma thread.
+  max_connections: <%= ENV.fetch("RAILS_MAX_THREADS", "3") %>
+  connect_timeout: 3
+  read_timeout: 10
+  write_timeout: 10
+
+development:
+  <<: *default
+  database: <%= ENV.fetch("DB_NAME", "support") %>
+
+# The tests empty this database and load db/schema.rb into it. Never point it
+# at the real one.
+test:
+  <<: *default
+  database: <%= ENV.fetch("DB_TEST_NAME", "support_test") %>
+
+production:
+  <<: *default
+  database: <%= ENV.fetch("DB_NAME", "support") %>

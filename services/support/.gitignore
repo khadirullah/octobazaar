@@ -1,0 +1,10 @@
+# Bundler settings and installed gems, when installed into the project folder
+/.bundle/
+/vendor/bundle/
+
+# Logs and temporary files Rails writes
+/log/
+/tmp/
+
+# Real settings
+.env
