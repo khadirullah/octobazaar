@@ -160,6 +160,10 @@ scripts/
   smoke-test.sh
 ```
 
+## Contributing
+
+This repo is for practice only and does not accept pull requests, least of all DevOps work such as Dockerfiles or Kubernetes manifests. Fork it to practise. [CONTRIBUTING.md](CONTRIBUTING.md) explains why.
+
 ## Author and license
 
 Khadirullah Mohammad, [khadirullah.com](https://khadirullah.com).
