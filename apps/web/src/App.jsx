@@ -7,6 +7,7 @@ import { AccountPage } from './pages/AccountPage.jsx';
 import { ForgotPasswordPage, LoginPage, RegisterPage, VerifyEmailPage } from './pages/AuthPages.jsx';
 import { CartPage } from './pages/CartPage.jsx';
 import { CheckoutPage } from './pages/CheckoutPage.jsx';
+import { HelpPage, NewTicketPage, TicketPage } from './pages/HelpPages.jsx';
 import { Home } from './pages/Home.jsx';
 import { OrderPage } from './pages/OrderPage.jsx';
 import { OrdersPage } from './pages/OrdersPage.jsx';
@@ -59,6 +60,9 @@ export function App() {
           <Route path="checkout" element={<RequireLogin><CheckoutPage /></RequireLogin>} />
           <Route path="orders" element={<RequireLogin><OrdersPage /></RequireLogin>} />
           <Route path="orders/:id" element={<RequireLogin><OrderPage /></RequireLogin>} />
+          <Route path="help" element={<RequireLogin><HelpPage /></RequireLogin>} />
+          <Route path="help/new" element={<RequireLogin><NewTicketPage /></RequireLogin>} />
+          <Route path="help/tickets/:id" element={<RequireLogin><TicketPage /></RequireLogin>} />
           <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>

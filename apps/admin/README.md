@@ -9,6 +9,9 @@ Staff can:
 - filter orders by status, cancel a paid order with a refund, approve or reject a return, and give one delivered order more days to return
 - work through shipments oldest first: ship with a courier, which creates a tracking number, then mark out for delivery and delivered
 - set how many days customers have to return an order, 1 to 60, for orders delivered from then on
+- read every review, filter by visible, hidden or number of stars, hide a review with a reason the customer sees, and show it again
+- list every invoice and credit note, filter by kind, issue dates or order number, and download any PDF
+- filter support tickets by status, with a count on each, and by topic, then open one to read the thread, see the customer and the linked order, reply, close or reopen it
 - search users and make one an admin, after a confirm step
 - in a test environment, set one delivered order's return deadline to any time, see [Test tools](#test-tools)
 
@@ -40,6 +43,9 @@ The browser only calls relative paths that start with `/api/`.
 | `/api/catalog` | catalog | products and low stock |
 | `/api/orders` | orders | orders, order actions, order numbers, the return window setting |
 | `/api/shipping` | shipping | shipments, couriers, shipping numbers |
+| `/api/reviews` | reviews | reviews, hide and show again |
+| `/api/invoices` | invoices | invoices and credit notes, PDF downloads |
+| `/api/support` | support | the support inbox, ticket threads, replies, close and reopen |
 
 The dev proxy also forwards `/api/cart` and `/api/payments`, so one `.env` file works for both apps.
 
@@ -47,7 +53,7 @@ The dev proxy also forwards `/api/cart` and `/api/payments`, so one `.env` file 
 
 ## Run it on your machine
 
-You need Node 26 or newer, and the users, catalog, orders and shipping services running.
+You need Node 26 or newer, and the users, catalog, orders, shipping, reviews, invoices and support services running.
 
 ```bash
 npm install
@@ -71,6 +77,9 @@ These only matter for `npm run dev` and `npm run preview`.
 | `ORDERS_URL` | `http://localhost:8003` |
 | `PAYMENTS_URL` | `http://localhost:8004` |
 | `SHIPPING_URL` | `http://localhost:8006` |
+| `REVIEWS_URL` | `http://localhost:8007` |
+| `INVOICES_URL` | `http://localhost:8008` |
+| `SUPPORT_URL` | `http://localhost:8009` |
 
 The built app reads no variables at all.
 
@@ -80,7 +89,7 @@ The built app reads no variables at all.
 npm test
 ```
 
-The tests cover the helpers in `src/lib`, such as turning a typed price into paise, reading and writing India time for the deadline box, the product form and days checks, order and shipment status labels, the next step for a shipment and reading the login token. `vite.config.test.js` checks the dev server's test for a `..` segment in an address.
+The tests cover the helpers in `src/lib`, such as turning a typed price into paise, reading and writing India time for the deadline box, the product form with its ₹1 lowest price, the days check that refuses 2.5, the cancel and reject reason check, the line shown after a return deadline moves, order and shipment status labels, the next step for a shipment, the review filters and hide reason check, the invoice filters with a half typed date or one that does not exist such as 31/02, file sizes and PDF file names, the support filters, status counts, reply check and "3 hours ago" times, comparing page addresses and spotting a page past the last one, reading the page number and the order and shipment status from the address so a bad value such as `?status=nonsense` never reaches a service, taking such a value out of the address too so the address and the list agree, dates that never break over two lines, the deadline box check, the counter under the cancel and reject reason, a refused login token that opens the login page without showing an error first, for a PDF download as for any other request, and reading the login token. `vite.config.test.js` checks the dev server's test for a `..` segment in an address.
 
 ## Build for production
 
@@ -100,7 +109,7 @@ A staff panel should not be open to the whole internet. Put it on its own host n
 
 | Path | What is in it |
 |---|---|
-| `src/pages` | Dashboard, products, orders, order detail, shipments, users, settings and login |
+| `src/pages` | Dashboard, products, orders, order detail, shipments, reviews, invoices, support inbox, support ticket, users, settings and login |
 | `src/components` | The page frame and small shared pieces |
 | `src/lib` | API calls, login state, and the helpers that have tests |
-| `src/styles.css` | All styles, with the admin-only part at the bottom |
+| `src/styles.css` | All styles, with the admin-only part at the bottom. The menu always has a line of its own under the logo and the email, because nine links, the logo and the email do not fit on one line in the 1180 pixel wide page. Tables turn into one card per row on screens up to 960 pixels wide, because the Users and Invoices tables do not fit their panel below about 900. The order page puts its side boxes under the page up to 1100 pixels, where its return requests table would not fit beside them. A name, email, product name, subject or reason wraps inside its cell, even when it is one very long word, so it never makes a table wider than its panel or a card wider than the screen. Order numbers, invoice numbers, prices and dates stay on one line |

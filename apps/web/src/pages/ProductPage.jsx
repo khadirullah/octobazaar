@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ErrorMessage, Loading, SuccessMessage } from '../components/common.jsx';
 import { PriceLine, StockNote } from '../components/ProductCard.jsx';
+import { ProductRatingLink, ProductReviews } from '../components/Reviews.jsx';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useCart } from '../lib/cart.jsx';
@@ -77,6 +78,7 @@ export function ProductPage() {
         <div className="product-detail-info">
           <span className="product-brand">{product.brand}</span>
           <h1>{product.name}</h1>
+          <ProductRatingLink productId={product.id} />
           <PriceLine pricePaise={product.pricePaise} mrpPaise={product.mrpPaise} />
           <p className="tax-note">Inclusive of all taxes</p>
           <StockNote stock={product.stock} />
@@ -126,6 +128,7 @@ export function ProductPage() {
           </ul>
         </div>
       </article>
+      <ProductReviews productId={product.id} />
     </>
   );
 }

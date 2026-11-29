@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_PAGE, isPastLastPage, pageForAddress, readPage, sameSearch, tidyAddress } from './navigation.js';
 import { readOrderFilters } from './status.js';
+import { readFilters as readInvoiceFilters } from './invoices.js';
 
 describe('sameSearch', () => {
   it('matches the same names and values in any order', () => {
@@ -91,5 +92,19 @@ describe('tidyAddress', () => {
     expect(tidyOrders('status=PAID&page=2')).toBeNull();
     expect(tidyOrders('page=2&status=PAID')).toBeNull();
     expect(tidyOrders('page=1')).toBeNull();
+  });
+
+  it('drops dates that do not exist or are the wrong way round on the Invoices page', () => {
+    function tidyInvoices(query) {
+      const params = new URLSearchParams(query);
+      const { kind, from, to, orderId } = readInvoiceFilters(params);
+      const tidy = tidyAddress(params, { kind, from, to, orderId, page: pageForAddress(params) });
+      return tidy === null ? null : tidy.toString();
+    }
+    expect(tidyInvoices('from=2026-02-31')).toBe('');
+    expect(tidyInvoices('from=2026-12-01&to=2026-01-01')).toBe('');
+    expect(tidyInvoices('kind=REFUND&orderId=abc&to=2026-11-30')).toBe('to=2026-11-30');
+    expect(tidyInvoices('orderId=%2042%20')).toBe('orderId=42');
+    expect(tidyInvoices('kind=INVOICE&from=2026-11-01')).toBeNull();
   });
 });

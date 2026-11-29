@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Link, useParams } from 'react-router';
 import { AddressText } from '../components/AddressForm.jsx';
 import { ErrorMessage, Field, Loading, StatusBadge, SuccessMessage } from '../components/common.jsx';
+import { OrderDocuments } from '../components/Invoices.jsx';
+import { OrderReviews } from '../components/Reviews.jsx';
 import { api } from '../lib/api.js';
 import { useCart } from '../lib/cart.jsx';
 import { formatRupees } from '../lib/money.js';
@@ -17,6 +19,7 @@ import {
   msUntilNextCheck,
 } from '../lib/returns.js';
 import { formatDate, formatDateTime, refundStatusLabel, timelineSteps } from '../lib/status.js';
+import { helpPathForOrder } from '../lib/support.js';
 
 const POLL_EVERY_MS = 2000;
 
@@ -369,6 +372,9 @@ export function OrderPage() {
             </ul>
           </section>
 
+          {/* Only customers who received a product can review it. */}
+          {order.deliveredAt && <OrderReviews order={order} />}
+
           {(order.canCancel || returnWindow(order).state !== 'none') && (
             <section className="panel">
               <h2>Need to change something?</h2>
@@ -404,9 +410,17 @@ export function OrderPage() {
               </p>
             )}
           </section>
+          <OrderDocuments order={order} />
           <section className="summary-box">
             <h2>Delivery address</h2>
             <AddressText address={order.shippingAddress} />
+          </section>
+          <section className="summary-box" aria-labelledby="order-help-heading">
+            <h2 id="order-help-heading">Need help?</h2>
+            <p>Ask our support team about this order. We reply on your Help page and by email.</p>
+            <Link className="button button-light" to={helpPathForOrder(order.id)}>
+              Get help with this order
+            </Link>
           </section>
         </aside>
       </div>

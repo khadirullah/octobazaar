@@ -1,5 +1,6 @@
 import { Link } from 'react-router';
 import { discountPercent, formatRupees } from '../lib/money.js';
+import { RatingLine } from './Stars.jsx';
 
 export function StockNote({ stock }) {
   if (stock <= 0) return <span className="stock stock-out">Out of stock</span>;
@@ -25,7 +26,8 @@ export function PriceLine({ pricePaise, mrpPaise }) {
   );
 }
 
-export function ProductCard({ product }) {
+// `rating` is {average, count} from the reviews service, or missing while it loads.
+export function ProductCard({ product, rating }) {
   return (
     <Link to={`/products/${encodeURIComponent(product.id)}`} className="product-card">
       <div className="product-image">
@@ -34,6 +36,7 @@ export function ProductCard({ product }) {
       <div className="product-body">
         <span className="product-brand">{product.brand}</span>
         <h3 className="product-name">{product.name}</h3>
+        {rating && <RatingLine average={rating.average} count={rating.count} />}
         <PriceLine pricePaise={product.pricePaise} mrpPaise={product.mrpPaise} />
         <StockNote stock={product.stock} />
       </div>

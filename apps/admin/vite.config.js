@@ -12,6 +12,9 @@ function apiProxy(env) {
     '/api/orders': env.ORDERS_URL || 'http://localhost:8003',
     '/api/payments': env.PAYMENTS_URL || 'http://localhost:8004',
     '/api/shipping': env.SHIPPING_URL || 'http://localhost:8006',
+    '/api/reviews': env.REVIEWS_URL || 'http://localhost:8007',
+    '/api/invoices': env.INVOICES_URL || 'http://localhost:8008',
+    '/api/support': env.SUPPORT_URL || 'http://localhost:8009',
   };
   const proxy = {};
   for (const [prefix, target] of Object.entries(targets)) {

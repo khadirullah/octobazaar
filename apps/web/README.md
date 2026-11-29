@@ -11,6 +11,10 @@ Shoppers can:
 - pay with a test card, including one card that asks for a bank code by email
 - follow each order from paid to shipped, out for delivery and delivered, with the courier and tracking number
 - cancel an order before it ships, or return it until the last day shown on the order page, which the shop sets in its admin panel
+- rate a delivered product from 1 to 5 stars with a title and a review, then change or delete it, from the order page
+- see the stars on product cards, and the average, the star counts and the reviews on each product page
+- download the invoice of a paid order, and the credit note after a refund, from the order page or the account page
+- ask support a question from the Help page, linked in the header and the footer, or from an order page with "Get help with this order", then follow the answers, reply and close the ticket
 
 Every page shows a strip at the top that says payments are not real.
 
@@ -25,12 +29,15 @@ The browser only calls relative paths that start with `/api/`. It never calls a 
 | `/api/cart` | cart |
 | `/api/orders` | orders |
 | `/api/payments` | payments |
+| `/api/reviews` | reviews |
+| `/api/invoices` | invoices |
+| `/api/support` | support |
 
 [docs/api.md](../../docs/api.md) lists every route the app uses.
 
 ## Run it on your machine
 
-You need Node 26 or newer, and the five services above running.
+You need Node 26 or newer, and the eight services above running. Without reviews the shop still works. The cards show no stars, and the review sections say they could not load. Without invoices the order page says the invoice could not be loaded, and the rest works. Without support the Help page says the tickets could not be loaded, and the rest works.
 
 ```bash
 npm install
@@ -54,6 +61,9 @@ These only matter for `npm run dev` and `npm run preview`. The dev server reads 
 | `ORDERS_URL` | `http://localhost:8003` |
 | `PAYMENTS_URL` | `http://localhost:8004` |
 | `SHIPPING_URL` | `http://localhost:8006` |
+| `REVIEWS_URL` | `http://localhost:8007` |
+| `INVOICES_URL` | `http://localhost:8008` |
+| `SUPPORT_URL` | `http://localhost:8009` |
 
 The built app reads no variables at all. The same build works on any host.
 
@@ -63,7 +73,7 @@ The built app reads no variables at all. The same build works on any host.
 npm test
 ```
 
-The tests cover the small helpers in `src/lib`, such as money formatting, order status labels, the order timeline, the days left to return, form checks and reading the login token. `vite.config.test.js` checks the dev server's test for a `..` segment in an address.
+The tests cover the small helpers in `src/lib`, such as money formatting, order status labels, the order timeline, the days left to return, form checks, the review character counts and star bars, which invoice or credit note an order should have, the PDF file name, ending the session when a PDF download finds the login refused, the help ticket checks, labels and next-step text, the phone and pincode fields keeping only digits, stopping Pay while a new address is still unsaved, what the one-time code messages ask for, quoting a staff reason without a doubled full stop, following an order the shopper left while its payment was still being confirmed, and reading the login token. `vite.config.test.js` checks the dev server's test for a `..` segment in an address.
 
 ## Build for production
 

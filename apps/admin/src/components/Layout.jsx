@@ -8,6 +8,9 @@ const SECTIONS = [
   { to: '/products', label: 'Products' },
   { to: '/orders', label: 'Orders' },
   { to: '/shipments', label: 'Shipments' },
+  { to: '/reviews', label: 'Reviews' },
+  { to: '/invoices', label: 'Invoices' },
+  { to: '/support', label: 'Support' },
   { to: '/users', label: 'Users' },
   { to: '/settings', label: 'Settings' },
 ];

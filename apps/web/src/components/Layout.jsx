@@ -87,6 +87,7 @@ export function Layout() {
             {user ? (
               <>
                 <NavLink to="/orders">Orders</NavLink>
+                <NavLink to="/help">Help</NavLink>
                 <NavLink to="/account" className="header-greeting" title={user.email}>
                   Hi, {user.name?.split(' ')[0] || 'there'}
                 </NavLink>
@@ -122,6 +123,9 @@ export function Layout() {
         <div className="container">
           <p>Octobazaar is a demo shop for learning. Nothing is sold and no money moves.</p>
           <p>Free shipping on orders of ₹499 or more. Prices include 18% GST.</p>
+          <p>
+            Questions about an order? <Link to="/help">Help and support</Link>
+          </p>
           <AuthorCredit />
         </div>
       </footer>

@@ -14,6 +14,9 @@ function apiProxy(env) {
     // The shop never calls shipping itself. Forwarding it anyway makes this
     // dev server route every /api/ prefix, like the router in front of production.
     '/api/shipping': env.SHIPPING_URL || 'http://localhost:8006',
+    '/api/reviews': env.REVIEWS_URL || 'http://localhost:8007',
+    '/api/invoices': env.INVOICES_URL || 'http://localhost:8008',
+    '/api/support': env.SUPPORT_URL || 'http://localhost:8009',
   };
   const proxy = {};
   for (const [prefix, target] of Object.entries(targets)) {

@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router';
 import { EmptyState, ErrorMessage, Loading, Pagination } from '../components/common.jsx';
 import { ProductCard } from '../components/ProductCard.jsx';
 import { api } from '../lib/api.js';
+import { summariesById } from '../lib/reviews.js';
 
 const SORT_OPTIONS = [
   { value: 'newest', label: 'Newest first' },
@@ -19,6 +20,7 @@ export function Home() {
 
   const [categories, setCategories] = useState([]);
   const [result, setResult] = useState(null);
+  const [ratings, setRatings] = useState({});
   const [error, setError] = useState('');
   const [unknownCategory, setUnknownCategory] = useState(false);
 
@@ -51,6 +53,20 @@ export function Home() {
       stillWanted = false;
     };
   }, [category, query, sort, page]);
+
+  // Stars for the cards on this page, in one call. Without the reviews service
+  // the cards simply show no stars.
+  useEffect(() => {
+    const ids = result?.items.map((product) => product.id) || [];
+    if (ids.length === 0) return undefined;
+    let stillWanted = true;
+    api(`/api/reviews/summary?ids=${encodeURIComponent(ids.join(','))}`)
+      .then((data) => stillWanted && setRatings(summariesById(data)))
+      .catch(() => stillWanted && setRatings({}));
+    return () => {
+      stillWanted = false;
+    };
+  }, [result]);
 
   // Changing a filter starts again from page 1.
   function changeFilter(name, value) {
@@ -156,7 +172,7 @@ export function Home() {
         <>
           <div className="product-grid">
             {result.items.map((product) => (
-              <ProductCard key={product.id} product={product} />
+              <ProductCard key={product.id} product={product} rating={ratings[product.id]} />
             ))}
           </div>
           <Pagination page={result.page} totalPages={result.totalPages} onChange={changePage} />

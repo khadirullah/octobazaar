@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { AddressForm, AddressText } from '../components/AddressForm.jsx';
 import { ErrorMessage, Field, Loading, SuccessMessage } from '../components/common.jsx';
+import { MyDocuments } from '../components/Invoices.jsx';
 import { api } from '../lib/api.js';
 import { formatDate } from '../lib/status.js';
 import { checkName, checkPassword, checkPhone, phoneInput } from '../lib/validation.js';
@@ -258,6 +259,7 @@ export function AccountPage() {
         <PasswordSection />
       </div>
       <AddressesSection />
+      <MyDocuments />
     </>
   );
 }

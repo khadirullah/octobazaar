@@ -2,12 +2,16 @@ import { Link, Navigate, Route, Routes, useLocation } from 'react-router';
 import { Layout } from './components/Layout.jsx';
 import { useAuth } from './lib/auth.jsx';
 import { DashboardPage } from './pages/DashboardPage.jsx';
+import { InvoicesPage } from './pages/InvoicesPage.jsx';
 import { LoginPage } from './pages/LoginPage.jsx';
 import { OrderDetailPage } from './pages/OrderDetailPage.jsx';
 import { OrdersPage } from './pages/OrdersPage.jsx';
 import { ProductsPage } from './pages/ProductsPage.jsx';
+import { ReviewsPage } from './pages/ReviewsPage.jsx';
 import { SettingsPage } from './pages/SettingsPage.jsx';
 import { ShipmentsPage } from './pages/ShipmentsPage.jsx';
+import { SupportPage } from './pages/SupportPage.jsx';
+import { SupportTicketPage } from './pages/SupportTicketPage.jsx';
 import { UsersPage } from './pages/UsersPage.jsx';
 
 // Every page except login needs an admin. Anyone else goes to the login page.
@@ -42,6 +46,10 @@ export function App() {
         <Route path="orders" element={<OrdersPage />} />
         <Route path="orders/:id" element={<OrderDetailPage />} />
         <Route path="shipments" element={<ShipmentsPage />} />
+        <Route path="reviews" element={<ReviewsPage />} />
+        <Route path="invoices" element={<InvoicesPage />} />
+        <Route path="support" element={<SupportPage />} />
+        <Route path="support/:id" element={<SupportTicketPage />} />
         <Route path="users" element={<UsersPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFound />} />

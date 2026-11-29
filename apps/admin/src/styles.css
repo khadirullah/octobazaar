@@ -1311,8 +1311,20 @@ th {
   letter-spacing: 0.5px;
 }
 
+/* The logo, nine menu links and the email do not fit on one line inside the
+   1180 pixel wide page. So the menu always has a line of its own, under the
+   logo and the email, at every screen width. */
+.site-header .header-row {
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+
 .admin-nav {
-  margin-left: 12px;
+  order: 3;
+  flex-basis: 100%;
+  margin-left: 0;
+  flex-wrap: wrap;
+  row-gap: 6px;
 }
 
 .admin-user {
@@ -1559,6 +1571,193 @@ tr:has(+ .row-message) td {
   }
 }
 
+/* Reviews. Filled stars have a dark edge that stands out 3:1 against white
+   (WCAG 1.4.11), and the number of stars is also written for screen readers. */
+.stars {
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+.stars-row {
+  display: inline-flex;
+}
+
+.stars svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.star-on svg {
+  fill: var(--accent);
+  stroke: var(--accent-text);
+}
+
+.star-off svg {
+  fill: #fff;
+  stroke: var(--field-border);
+}
+
+.review-table td {
+  min-width: 120px;
+}
+
+.review-cell {
+  min-width: 260px;
+  max-width: 440px;
+}
+
+.review-cell-title {
+  font-weight: 700;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.review-cell-text {
+  margin: 4px 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.hidden-reason {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.review-action {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.review-action .button {
+  white-space: nowrap;
+}
+
+.hide-form {
+  min-width: 220px;
+}
+
+.hide-form .field {
+  margin: 0;
+}
+
+/* Where the reviews show as a table, hiding or showing one must not change the
+   column widths. Otherwise every row above wraps differently, and the row staff
+   are working on moves. So the Action column keeps one width, wide enough for
+   the hide form, and the hide reason takes the width of its column instead of
+   widening it. */
+@media (min-width: 961px) {
+  .review-table td:last-child {
+    width: 240px;
+  }
+
+  .review-table .hidden-reason {
+    width: 0;
+    min-width: 100%;
+  }
+}
+
+/* Invoices */
+.invoice-filters {
+  margin-bottom: 18px;
+}
+
+.invoice-filter-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0 16px;
+}
+
+.invoice-table td {
+  min-width: 110px;
+}
+
+/* A document number such as CN-2026-000094 reads as one word, so it never
+   breaks at its dashes. */
+.document-number {
+  white-space: nowrap;
+}
+
+.document-download {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.document-download .button {
+  white-space: nowrap;
+}
+
+.document-download .alert {
+  margin: 0;
+  max-width: 260px;
+}
+
+/* Support */
+.ticket-table td {
+  min-width: 110px;
+}
+
+.ticket-cell {
+  min-width: 220px;
+  max-width: 380px;
+  overflow-wrap: anywhere;
+}
+
+.ticket-title,
+.ticket-email {
+  overflow-wrap: anywhere;
+}
+
+/* The thread reads like a chat. Staff messages sit on the right in light
+   blue, and the customer's on the left with an orange edge. */
+.ticket-thread {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ticket-message {
+  max-width: 85%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 14px;
+  background: var(--card);
+}
+
+.ticket-message-staff {
+  align-self: flex-end;
+  background: #eef2fb;
+  border-color: #d5def3;
+}
+
+.ticket-message-customer {
+  align-self: flex-start;
+  border-left: 4px solid var(--accent-text);
+}
+
+.ticket-message-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  font-size: 0.88rem;
+  margin-bottom: 4px;
+  /* The author's name sits in a flex row, which would not let a long name shrink. */
+  overflow-wrap: anywhere;
+}
+
+.ticket-message-body {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 860px) {
   .two-column-even {
     grid-template-columns: minmax(0, 1fr);
@@ -1575,14 +1774,6 @@ tr:has(+ .row-message) td {
 }
 
 @media (max-width: 720px) {
-  .admin-nav {
-    order: 3;
-    flex-basis: 100%;
-    margin-left: 0;
-    flex-wrap: wrap;
-    row-gap: 6px;
-  }
-
   .admin-user span {
     max-width: 150px;
   }
@@ -1590,5 +1781,81 @@ tr:has(+ .row-message) td {
   .search-light {
     flex-basis: 100%;
     max-width: none;
+  }
+
+  .ticket-message {
+    max-width: 100%;
+  }
+}
+
+/* The same width as the card layout for tables further up. */
+@media (max-width: 960px) {
+  /* When each review is a card, the review text takes the full width. */
+  .stack-on-phone td.review-cell {
+    max-width: none;
+    min-width: 0;
+    text-align: left;
+    font-weight: 400;
+  }
+
+  .stack-on-phone .review-action {
+    justify-items: end;
+  }
+
+  .review-table td {
+    min-width: 0;
+  }
+
+  .stack-on-phone .hide-form {
+    min-width: 0;
+    text-align: left;
+  }
+
+  .invoice-table td {
+    min-width: 0;
+  }
+
+  .stack-on-phone .document-download {
+    justify-items: end;
+  }
+
+  .ticket-table td {
+    min-width: 0;
+  }
+
+  .stack-on-phone td.ticket-cell {
+    max-width: none;
+    min-width: 0;
+  }
+
+  /* In a card the two confirm buttons always sit on lines of their own. Side by
+     side, the shorter "Working…" label pulled them onto one line, the card got
+     shorter under the finger, and the browser moved the page to make up for it. */
+  .stack-on-phone .shipment-confirm .form-actions {
+    flex-direction: column;
+    align-items: flex-end;
+  }
+
+  /* A row message joins the bottom of the card above it. */
+  .stack-on-phone tr:has(+ .row-message) {
+    margin-bottom: 0;
+    border-bottom: 0;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+
+  .stack-on-phone tr.row-message {
+    border-top: 0;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+    padding-top: 0;
+  }
+
+  .stack-on-phone tr.row-message td {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font-weight: 400;
+    text-align: left;
   }
 }

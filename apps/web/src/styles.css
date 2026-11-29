@@ -1156,13 +1156,397 @@ th {
   max-width: 480px;
 }
 
+.button-small {
+  font-size: 0.85rem;
+  padding: 6px 12px;
+}
+
+/* ---------- Ratings and reviews ---------- */
+
+/* Stars are drawn twice: grey outlines underneath, and orange stars on top,
+   cut to the average, so 4.3 fills four stars and a third of the fifth. The
+   orange stars have a dark edge that stands out 3:1 against white (WCAG 1.4.11). */
+.stars {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+  flex: none;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.stars-large {
+  font-size: 1.5rem;
+}
+
+.stars-row {
+  display: flex;
+}
+
+.stars-filled {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  overflow: hidden;
+}
+
+.stars svg {
+  width: 1em;
+  height: 1em;
+  flex: none;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.stars-empty svg {
+  fill: #fff;
+  stroke: var(--field-border);
+}
+
+.stars-filled svg {
+  fill: var(--accent);
+  stroke: var(--accent-text);
+}
+
+.rating-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+}
+
+.rating-number {
+  font-weight: 700;
+}
+
+.rating-count {
+  color: var(--muted);
+}
+
+.rating-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.reviews-panel {
+  margin-top: 20px;
+}
+
+.reviews-layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+
+.rating-big {
+  margin: 0;
+  line-height: 1.1;
+}
+
+.rating-big-number {
+  font-size: 2.6rem;
+  font-weight: 800;
+}
+
+.rating-out-of {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.rating-total {
+  margin: 6px 0 14px;
+}
+
+.star-bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.star-bars li {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.88rem;
+}
+
+.star-bar {
+  height: 10px;
+  border-radius: 999px;
+  background: #eceff5;
+  overflow: hidden;
+}
+
+.star-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.star-bar-count {
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.review {
+  padding: 0 0 16px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.review:last-of-type {
+  border-bottom: 0;
+  margin-bottom: 0;
+}
+
+.review-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.review-title {
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.review-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 6px 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.review-text {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.order-review-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.order-review-item {
+  padding: 12px 0;
+  border-top: 1px dashed var(--line);
+}
+
+.order-review-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.order-review-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.order-review-own {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.88rem;
+}
+
+.order-review-wait {
+  font-size: 0.85rem;
+}
+
+.review-hidden-note {
+  margin: 8px 0 0;
+  color: var(--wait);
+  background: var(--wait-bg);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 0.9rem;
+}
+
+.review-form {
+  max-width: 560px;
+  margin-top: 14px;
+}
+
+.star-picker {
+  border: 0;
+  margin: 0 0 14px;
+  padding: 0;
+  min-width: 0;
+}
+
+.star-picker legend {
+  padding: 0;
+  margin-bottom: 4px;
+}
+
+.star-picker-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.star-options {
+  display: flex;
+}
+
+/* Each star is a label around a radio button. The radio is invisible but still
+   takes focus and arrow keys, and the ring shows on the star it belongs to. */
+.star-option {
+  position: relative;
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.star-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.star-option svg {
+  width: 32px;
+  height: 32px;
+  fill: #fff;
+  stroke: var(--field-border);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.star-option-on svg {
+  fill: var(--accent);
+  stroke: var(--accent-text);
+}
+
+.star-option:has(.star-input:focus-visible) {
+  outline: 3px solid var(--brand);
+  outline-offset: 0;
+}
+
+.star-picker-word {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.star-picker.field-has-error .star-option svg {
+  stroke: var(--bad);
+}
+
+.field-has-error textarea {
+  border-color: var(--bad);
+}
+
+.confirm-delete {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--bad-bg);
+}
+
+.confirm-delete p {
+  margin: 0 0 10px;
+  color: var(--bad);
+  font-weight: 600;
+}
+
 /* ---------- Phones and small tablets ---------- */
+
+/* ---------- Invoices and credit notes ---------- */
+
+.document-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.document-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.document-item:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.document-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.document-download {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+}
+
+.document-download .alert,
+.document-wait {
+  margin: 0;
+}
+
+/* Logged in, the menu takes about 330 pixels, and the search box needs about 240
+   to show its whole placeholder. Below this width they do not fit on one row, so
+   the search gets a row of its own, as on a phone. */
+@media (max-width: 960px) {
+  .header-row {
+    flex-wrap: wrap;
+    gap: 10px 16px;
+  }
+
+  .search {
+    order: 3;
+    flex-basis: 100%;
+    max-width: none;
+  }
+}
 
 @media (max-width: 860px) {
   .two-column,
   .account-grid,
-  .product-detail {
+  .product-detail,
+  .reviews-layout {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rating-summary {
+    max-width: 420px;
   }
 }
 
@@ -1324,5 +1708,116 @@ th {
 
   .product-card:hover {
     transform: none;
+  }
+}
+
+/* ---------- Help and support ---------- */
+
+/* The footer is dark, so its links are white, like the author link. */
+.site-footer a {
+  color: #fff;
+}
+
+.page-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.page-head h1 {
+  margin: 0;
+}
+
+.ticket-subject,
+.ticket-title {
+  overflow-wrap: anywhere;
+}
+
+.ticket-form,
+.ticket-reply {
+  max-width: 640px;
+}
+
+/* The thread reads like a chat. The customer's own messages sit on the right
+   in light blue, and support's on the left with a blue edge. */
+.ticket-thread {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ticket-message {
+  max-width: 85%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 14px;
+  background: var(--card);
+}
+
+.ticket-message-customer {
+  align-self: flex-end;
+  background: #eef2fb;
+  border-color: #d5def3;
+}
+
+.ticket-message-staff {
+  align-self: flex-start;
+  border-left: 4px solid var(--brand);
+}
+
+.ticket-message-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  font-size: 0.88rem;
+  margin-bottom: 4px;
+}
+
+.ticket-message-body {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.ticket-close {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.confirm-close {
+  max-width: 520px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--info-bg);
+}
+
+.confirm-close p {
+  margin: 0 0 10px;
+}
+
+@media (max-width: 720px) {
+  .ticket-message {
+    max-width: 100%;
+  }
+
+  /* With the Help link, a long first name no longer fits on one line on the
+     narrowest phones. Each link stays whole, and the menu takes a second line. */
+  .header-nav {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 6px;
+  }
+
+  .header-nav a,
+  .header-nav .link-button {
+    white-space: nowrap;
   }
 }
