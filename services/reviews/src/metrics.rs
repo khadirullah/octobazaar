@@ -100,3 +100,35 @@ impl Metrics {
         String::from_utf8(buffer).unwrap_or_default()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_metric_carries_the_service_label() {
+        let metrics = Metrics::new();
+        metrics
+            .requests
+            .with_label_values(&["GET", "/health/live", "200"])
+            .inc();
+        metrics
+            .kafka_events
+            .with_label_values(&["ORDER_DELIVERED", "applied"])
+            .inc();
+        metrics.written.with_label_values(&["created"]).inc();
+        metrics.moderated.with_label_values(&["hidden"]).inc();
+        metrics
+            .duration
+            .with_label_values(&["GET", "/health/live"])
+            .observe(0.002);
+
+        let text = metrics.render();
+        assert!(text.contains(r#"http_requests_total{method="GET",route="/health/live",status="200",service="reviews"} 1"#), "{text}");
+        assert!(text.contains(r#"reviews_kafka_events_total{result="applied",type="ORDER_DELIVERED",service="reviews"} 1"#));
+        assert!(text.contains(r#"reviews_written_total{action="created",service="reviews"} 1"#));
+        assert!(text.contains(r#"reviews_moderated_total{action="hidden",service="reviews"} 1"#));
+        assert!(text.contains("http_request_duration_seconds_bucket"));
+        assert!(text.contains(r#"process_resident_memory_bytes{service="reviews"}"#));
+    }
+}

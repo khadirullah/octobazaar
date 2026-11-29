@@ -469,3 +469,287 @@ impl Store for PgStore {
 }
 
 // ---------- A fake for the tests ----------
+
+#[cfg(test)]
+pub mod fake {
+    use super::*;
+    use std::collections::HashSet;
+    use std::sync::Mutex;
+
+    /// Keeps everything in memory and follows the same rules as the tables:
+    /// one review per user and product, one row per event id.
+    #[derive(Default)]
+    pub struct FakeStore {
+        pub reviews: Mutex<Vec<Review>>,
+        pub purchases: Mutex<Vec<(String, Purchase)>>,
+        pub events: Mutex<HashSet<String>>,
+        pub down: Mutex<bool>,
+    }
+
+    impl FakeStore {
+        pub fn with_purchase(user_id: &str, product_id: &str, order_id: i64) -> Self {
+            let store = FakeStore::default();
+            store.add_purchase(user_id, product_id, order_id);
+            store
+        }
+
+        pub fn add_purchase(&self, user_id: &str, product_id: &str, order_id: i64) {
+            self.purchases.lock().unwrap().push((
+                user_id.to_string(),
+                Purchase {
+                    product_id: product_id.to_string(),
+                    product_name: format!("Product {product_id}"),
+                    order_id,
+                    delivered_at: Utc::now(),
+                },
+            ));
+        }
+
+        fn check(&self) -> Result<(), StoreError> {
+            if *self.down.lock().unwrap() {
+                Err(StoreError::Database("connection refused".into()))
+            } else {
+                Ok(())
+            }
+        }
+
+        fn page(mut list: Vec<Review>, paging: Paging) -> (Vec<Review>, i64) {
+            list.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)));
+            let total = list.len() as i64;
+            let items = list
+                .into_iter()
+                .skip(paging.offset() as usize)
+                .take(paging.page_size as usize)
+                .collect();
+            (items, total)
+        }
+    }
+
+    impl DeliveryStore for FakeStore {
+        async fn record_delivery(&self, delivery: &Delivery) -> Result<bool, StoreError> {
+            self.check()?;
+            if !self
+                .events
+                .lock()
+                .unwrap()
+                .insert(delivery.event_id.clone())
+            {
+                return Ok(false);
+            }
+            for item in &delivery.items {
+                self.add_purchase(&delivery.user_id, &item.product_id, delivery.order_id);
+            }
+            Ok(true)
+        }
+    }
+
+    impl Store for FakeStore {
+        async fn ping(&self) -> Result<(), StoreError> {
+            self.check()
+        }
+
+        async fn product_reviews(
+            &self,
+            product_id: &str,
+            paging: Paging,
+        ) -> Result<(Vec<Review>, i64), StoreError> {
+            self.check()?;
+            let list = self
+                .reviews
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|r| r.product_id == product_id && r.status() == Status::Visible)
+                .cloned()
+                .collect();
+            Ok(Self::page(list, paging))
+        }
+
+        async fn rating_counts(
+            &self,
+            product_ids: &[String],
+        ) -> Result<Vec<(String, i16, i64)>, StoreError> {
+            self.check()?;
+            let mut counts: Vec<(String, i16, i64)> = Vec::new();
+            for review in self.reviews.lock().unwrap().iter() {
+                if review.status() != Status::Visible || !product_ids.contains(&review.product_id) {
+                    continue;
+                }
+                match counts
+                    .iter_mut()
+                    .find(|(id, rating, _)| *id == review.product_id && *rating == review.rating)
+                {
+                    Some(row) => row.2 += 1,
+                    None => counts.push((review.product_id.clone(), review.rating, 1)),
+                }
+            }
+            Ok(counts)
+        }
+
+        async fn reviews_by_user(&self, user_id: &str) -> Result<Vec<Review>, StoreError> {
+            self.check()?;
+            Ok(self
+                .reviews
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|r| r.user_id == user_id)
+                .cloned()
+                .collect())
+        }
+
+        async fn reviewable(&self, user_id: &str) -> Result<Vec<Purchase>, StoreError> {
+            self.check()?;
+            let reviews = self.reviews.lock().unwrap();
+            let mut list: Vec<Purchase> = Vec::new();
+            for (owner, purchase) in self.purchases.lock().unwrap().iter() {
+                let reviewed = reviews
+                    .iter()
+                    .any(|r| r.user_id == *owner && r.product_id == purchase.product_id);
+                if owner == user_id
+                    && !reviewed
+                    && !list.iter().any(|p| p.product_id == purchase.product_id)
+                {
+                    list.push(purchase.clone());
+                }
+            }
+            Ok(list)
+        }
+
+        async fn latest_purchase(
+            &self,
+            user_id: &str,
+            product_id: &str,
+        ) -> Result<Option<Purchase>, StoreError> {
+            self.check()?;
+            Ok(self
+                .purchases
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(owner, p)| owner == user_id && p.product_id == product_id)
+                .map(|(_, p)| p.clone())
+                .max_by_key(|p| p.delivered_at))
+        }
+
+        async fn create_review(&self, new: NewReview) -> Result<Review, StoreError> {
+            self.check()?;
+            let mut reviews = self.reviews.lock().unwrap();
+            if reviews
+                .iter()
+                .any(|r| r.user_id == new.user_id && r.product_id == new.purchase.product_id)
+            {
+                return Err(StoreError::AlreadyReviewed);
+            }
+            let review = Review {
+                id: reviews.iter().map(|r| r.id).max().unwrap_or(0) + 1,
+                product_id: new.purchase.product_id,
+                product_name: new.purchase.product_name,
+                user_id: new.user_id,
+                order_id: new.purchase.order_id,
+                author_name: new.author_name,
+                author_email: new.author_email,
+                rating: new.input.rating,
+                title: new.input.title,
+                body: new.input.text,
+                status: Status::Visible.as_str().into(),
+                hidden_reason: None,
+                hidden_at: None,
+                hidden_by: None,
+                created_at: new.now,
+                edited_at: None,
+            };
+            reviews.push(review.clone());
+            Ok(review)
+        }
+
+        async fn update_review(
+            &self,
+            id: i64,
+            user_id: &str,
+            input: ReviewInput,
+            now: DateTime<Utc>,
+        ) -> Result<Option<Review>, StoreError> {
+            self.check()?;
+            let mut reviews = self.reviews.lock().unwrap();
+            let Some(review) = reviews
+                .iter_mut()
+                .find(|r| r.id == id && r.user_id == user_id)
+            else {
+                return Ok(None);
+            };
+            review.rating = input.rating;
+            review.title = input.title;
+            review.body = input.text;
+            review.edited_at = Some(now);
+            Ok(Some(review.clone()))
+        }
+
+        async fn delete_review(&self, id: i64, user_id: &str) -> Result<bool, StoreError> {
+            self.check()?;
+            let mut reviews = self.reviews.lock().unwrap();
+            let before = reviews.len();
+            reviews.retain(|r| !(r.id == id && r.user_id == user_id));
+            Ok(reviews.len() < before)
+        }
+
+        async fn find_review(&self, id: i64) -> Result<Option<Review>, StoreError> {
+            self.check()?;
+            Ok(self
+                .reviews
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|r| r.id == id)
+                .cloned())
+        }
+
+        async fn admin_reviews(
+            &self,
+            filter: AdminFilter,
+            paging: Paging,
+        ) -> Result<(Vec<Review>, i64), StoreError> {
+            self.check()?;
+            let list = self
+                .reviews
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|r| filter.status.is_none_or(|status| r.status() == status))
+                .filter(|r| filter.rating.is_none_or(|rating| r.rating == rating))
+                .filter(|r| {
+                    filter
+                        .product_id
+                        .as_ref()
+                        .is_none_or(|id| r.product_id == *id)
+                })
+                .cloned()
+                .collect();
+            Ok(Self::page(list, paging))
+        }
+
+        async fn set_status(
+            &self,
+            id: i64,
+            from: Status,
+            to: Status,
+            reason: Option<String>,
+            by: Option<String>,
+            now: DateTime<Utc>,
+        ) -> Result<Option<Review>, StoreError> {
+            self.check()?;
+            let mut reviews = self.reviews.lock().unwrap();
+            let Some(review) = reviews
+                .iter_mut()
+                .find(|r| r.id == id && r.status() == from)
+            else {
+                return Ok(None);
+            };
+            review.status = to.as_str().into();
+            review.hidden_reason = reason;
+            review.hidden_by = by;
+            review.hidden_at = (to == Status::Hidden).then_some(now);
+            Ok(Some(review.clone()))
+        }
+    }
+}

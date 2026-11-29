@@ -612,3 +612,656 @@ async fn moderate<S: Store>(
     tracing::info!(reviewId = id, action = label, "review moderated");
     Ok(Json(AdminReview::from(&updated)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::auth::test_tokens::{self, SECRET};
+    use crate::store::fake::FakeStore;
+    use axum::body::Body;
+    use serde_json::Value;
+    use tower::ServiceExt;
+
+    struct TestApp {
+        store: Arc<FakeStore>,
+        router: Router,
+    }
+
+    fn test_app(store: FakeStore) -> TestApp {
+        let store = Arc::new(store);
+        let app = App {
+            store: store.clone(),
+            verifier: Arc::new(Verifier::new(SECRET).unwrap()),
+            metrics: Arc::new(Metrics::new()),
+        };
+        TestApp {
+            store,
+            router: router(app),
+        }
+    }
+
+    impl TestApp {
+        async fn call(
+            &self,
+            method: &str,
+            path: &str,
+            token: Option<&str>,
+            body: Option<Value>,
+        ) -> (StatusCode, Value) {
+            let mut request = Request::builder().method(method).uri(path);
+            if let Some(token) = token {
+                request = request.header("Authorization", format!("Bearer {token}"));
+            }
+            let body = match body {
+                Some(value) => {
+                    request = request.header("Content-Type", "application/json");
+                    Body::from(value.to_string())
+                }
+                None => Body::empty(),
+            };
+            let response = self
+                .router
+                .clone()
+                .oneshot(request.body(body).unwrap())
+                .await
+                .unwrap();
+            let status = response.status();
+            let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+                .await
+                .unwrap();
+            let value = if bytes.is_empty() {
+                Value::Null
+            } else {
+                serde_json::from_slice(&bytes)
+                    .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into()))
+            };
+            (status, value)
+        }
+
+        async fn write(&self, token: &str, product_id: &str, rating: i64) -> (StatusCode, Value) {
+            let body = json!({"productId": product_id, "rating": rating, "title": "Very good", "text": "Works well every day"});
+            self.call("POST", "/api/reviews/me/reviews", Some(token), Some(body))
+                .await
+        }
+    }
+
+    #[tokio::test]
+    async fn unknown_paths_and_methods_answer_in_json() {
+        let app = test_app(FakeStore::default());
+        let (status, body) = app.call("GET", "/api/reviews/nope", None, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body["error"], "Not found");
+
+        let (status, body) = app.call("DELETE", "/api/reviews/summary", None, None).await;
+        assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(body["error"], "Method not allowed");
+    }
+
+    #[tokio::test]
+    async fn health_checks_follow_the_database() {
+        let app = test_app(FakeStore::default());
+        assert_eq!(
+            app.call("GET", "/health/live", None, None).await,
+            (StatusCode::OK, json!({"status": "ok"}))
+        );
+        assert_eq!(
+            app.call("GET", "/health/ready", None, None).await.0,
+            StatusCode::OK
+        );
+
+        *app.store.down.lock().unwrap() = true;
+        let (status, body) = app.call("GET", "/health/ready", None, None).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body["status"], "not ready");
+        // Live stays up, so Kubernetes does not restart the pod while the database is down.
+        assert_eq!(
+            app.call("GET", "/health/live", None, None).await.0,
+            StatusCode::OK
+        );
+    }
+
+    #[tokio::test]
+    async fn a_customer_who_received_the_product_can_review_it_once() {
+        let app = test_app(FakeStore::with_purchase("7", "MOB-1001", 42));
+        let token = test_tokens::customer("7");
+
+        let (status, body) = app.write(&token, "MOB-1001", 5).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["productId"], "MOB-1001");
+        assert_eq!(body["orderId"], "42");
+        assert_eq!(body["status"], "VISIBLE");
+        assert_eq!(body["verifiedPurchase"], true);
+
+        let (status, body) = app.write(&token, "MOB-1001", 4).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(
+            body["error"],
+            "You already reviewed this product. Edit your review instead"
+        );
+    }
+
+    const LOGIN_NOT_VALID: &str = "Your login has expired or is not valid, log in again";
+
+    #[tokio::test]
+    async fn no_token_and_a_refused_token_get_different_401_texts() {
+        let app = test_app(FakeStore::default());
+        let (status, body) = app.call("GET", "/api/reviews/me/reviews", None, None).await;
+        assert_eq!(
+            (status, body["error"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("Log in first"))
+        );
+
+        let mut expired = test_tokens::claims("7", "customer", true);
+        expired["exp"] = (test_tokens::now() - 60).into();
+        let refused = [
+            test_tokens::sign_with(
+                &test_tokens::claims("7", "customer", true),
+                "another-secret-that-is-also-32-characters",
+                jsonwebtoken::Header::default(),
+            ),
+            test_tokens::sign(&expired),
+            "not.a.token".to_string(),
+        ];
+        for token in refused {
+            let (status, body) = app
+                .call("GET", "/api/reviews/me/reviews", Some(&token), None)
+                .await;
+            assert_eq!(
+                (status, body["error"].as_str()),
+                (StatusCode::UNAUTHORIZED, Some(LOGIN_NOT_VALID)),
+                "{token}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn writing_needs_a_login_a_verified_email_and_a_delivery() {
+        let app = test_app(FakeStore::with_purchase("7", "MOB-1001", 42));
+        let body = json!({"productId": "MOB-1001", "rating": 5, "title": "Very good", "text": "Works well every day"});
+
+        let (status, answer) = app
+            .call("POST", "/api/reviews/me/reviews", None, Some(body.clone()))
+            .await;
+        assert_eq!(
+            (status, answer["error"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("Log in first"))
+        );
+
+        let (status, answer) = app
+            .call(
+                "POST",
+                "/api/reviews/me/reviews",
+                Some("garbage"),
+                Some(body.clone()),
+            )
+            .await;
+        assert_eq!(
+            (status, answer["error"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some(LOGIN_NOT_VALID))
+        );
+
+        let (status, answer) = app
+            .write(&test_tokens::unverified("7"), "MOB-1001", 5)
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(answer["error"], "Verify your email before writing a review");
+
+        // Customer 8 never received MOB-1001, and customer 7 never received TV-2001.
+        let (status, answer) = app.write(&test_tokens::customer("8"), "MOB-1001", 5).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(
+            answer["error"],
+            "You can review a product once it has been delivered to you"
+        );
+        assert_eq!(
+            app.write(&test_tokens::customer("7"), "TV-2001", 5).await.0,
+            StatusCode::FORBIDDEN
+        );
+        assert!(app.store.reviews.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn bad_input_is_a_400_with_a_plain_message() {
+        let app = test_app(FakeStore::with_purchase("7", "MOB-1001", 42));
+        let token = test_tokens::customer("7");
+
+        let (status, body) = app.write(&token, "MOB-1001", 6).await;
+        assert_eq!(
+            (status, body["error"].as_str()),
+            (
+                StatusCode::BAD_REQUEST,
+                Some("rating must be a whole number from 1 to 5")
+            )
+        );
+
+        let (status, body) = app.write(&token, "../x", 5).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            body["error"],
+            "productId must be a product id, such as MOB-1001"
+        );
+
+        let raw = Request::builder()
+            .method("POST")
+            .uri("/api/reviews/me/reviews")
+            .header("Authorization", format!("Bearer {token}"))
+            .body(Body::from("not json"))
+            .unwrap();
+        let response = app.router.clone().oneshot(raw).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+        let huge = json!({"productId": "MOB-1001", "rating": 5, "title": "Big", "text": "x".repeat(20_000)});
+        let (status, body) = app
+            .call("POST", "/api/reviews/me/reviews", Some(&token), Some(huge))
+            .await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{body}");
+    }
+
+    #[tokio::test]
+    async fn the_author_can_edit_and_delete_but_nobody_else_can() {
+        let app = test_app(FakeStore::with_purchase("7", "MOB-1001", 42));
+        let owner = test_tokens::customer("7");
+        let (_, created) = app.write(&owner, "MOB-1001", 5).await;
+        let path = format!(
+            "/api/reviews/me/reviews/{}",
+            created["id"].as_str().unwrap()
+        );
+        let change = json!({"rating": 3, "title": "Okay after a month", "text": "Battery got weaker after a month"});
+
+        let (status, _) = app
+            .call(
+                "PUT",
+                &path,
+                Some(&test_tokens::customer("8")),
+                Some(change.clone()),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            app.call("DELETE", &path, Some(&test_tokens::customer("8")), None)
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
+
+        let (status, edited) = app.call("PUT", &path, Some(&owner), Some(change)).await;
+        assert_eq!(status, StatusCode::OK, "{edited}");
+        assert_eq!(edited["rating"], 3);
+        assert_eq!(edited["title"], "Okay after a month");
+        assert!(edited["editedAt"].is_string());
+
+        assert_eq!(
+            app.call("DELETE", &path, Some(&owner), None).await.0,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            app.call("DELETE", &path, Some(&owner), None).await.0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            app.call(
+                "PUT",
+                "/api/reviews/me/reviews/abc",
+                Some(&owner),
+                Some(json!({}))
+            )
+            .await
+            .0,
+            StatusCode::NOT_FOUND
+        );
+
+        // After deleting, the product can be reviewed again.
+        assert_eq!(
+            app.write(&owner, "MOB-1001", 4).await.0,
+            StatusCode::CREATED
+        );
+    }
+
+    #[tokio::test]
+    async fn my_reviews_and_what_is_left_to_review() {
+        let store = FakeStore::with_purchase("7", "MOB-1001", 42);
+        store.add_purchase("7", "TV-2001", 43);
+        store.add_purchase("8", "FAS-3001", 44);
+        let app = test_app(store);
+        let token = test_tokens::customer("7");
+
+        let (_, before) = app
+            .call("GET", "/api/reviews/me/reviewable", Some(&token), None)
+            .await;
+        assert_eq!(before["items"].as_array().unwrap().len(), 2);
+
+        app.write(&token, "TV-2001", 4).await;
+        let (_, after) = app
+            .call("GET", "/api/reviews/me/reviewable", Some(&token), None)
+            .await;
+        let left: Vec<_> = after["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["productId"].clone())
+            .collect();
+        assert_eq!(left, [json!("MOB-1001")]);
+        assert_eq!(after["items"][0]["orderId"], "42");
+
+        let (_, mine) = app
+            .call("GET", "/api/reviews/me/reviews", Some(&token), None)
+            .await;
+        assert_eq!(mine["items"].as_array().unwrap().len(), 1);
+        assert_eq!(mine["items"][0]["productName"], "Product TV-2001");
+        assert_eq!(
+            app.call("GET", "/api/reviews/me/reviews", None, None)
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
+    async fn the_product_page_shows_the_summary_and_a_page_of_reviews() {
+        let store = FakeStore::default();
+        for user in 1..=12 {
+            store.add_purchase(&user.to_string(), "MOB-1001", 100 + user);
+        }
+        let app = test_app(store);
+        for user in 1..=12 {
+            let stars = if user <= 8 { 5 } else { 4 };
+            assert_eq!(
+                app.write(&test_tokens::customer(&user.to_string()), "MOB-1001", stars)
+                    .await
+                    .0,
+                StatusCode::CREATED
+            );
+        }
+
+        let (status, body) = app
+            .call(
+                "GET",
+                "/api/reviews/products/MOB-1001?pageSize=5&page=3",
+                None,
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["productId"], "MOB-1001");
+        // 8 fives and 4 fours: 56 stars over 12 is 4.67
+        assert_eq!(body["summary"]["average"], 4.7);
+        assert_eq!(body["summary"]["count"], 12);
+        assert_eq!(body["summary"]["stars"]["5"], 8);
+        assert_eq!(body["summary"]["stars"]["4"], 4);
+        assert_eq!(body["total"], 12);
+        assert_eq!(body["totalPages"], 3);
+        assert_eq!(body["items"].as_array().unwrap().len(), 2);
+        assert_eq!(body["items"][0]["authorName"], "Demo C.");
+        assert!(body["items"][0].get("authorEmail").is_none());
+
+        let (status, empty) = app
+            .call("GET", "/api/reviews/products/TV-2001", None, None)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(empty["summary"]["average"].is_null());
+        assert_eq!(empty["items"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn the_batch_summary_answers_for_every_id_asked() {
+        let app = test_app(FakeStore::with_purchase("7", "MOB-1001", 42));
+        app.write(&test_tokens::customer("7"), "MOB-1001", 4).await;
+
+        let (status, body) = app
+            .call(
+                "GET",
+                "/api/reviews/summary?ids=TV-2001,MOB-1001",
+                None,
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body["items"],
+            json!([
+                {"productId": "TV-2001", "average": null, "count": 0},
+                {"productId": "MOB-1001", "average": 4.0, "count": 1}
+            ])
+        );
+        assert_eq!(
+            app.call("GET", "/api/reviews/summary", None, None).await.0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            app.call("GET", "/api/reviews/summary?ids=a%20b", None, None)
+                .await
+                .0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+
+    #[tokio::test]
+    async fn staff_can_hide_and_unhide_and_hidden_reviews_leave_the_average() {
+        let store = FakeStore::with_purchase("7", "MOB-1001", 42);
+        store.add_purchase("8", "MOB-1001", 43);
+        let app = test_app(store);
+        let (_, spam) = app.write(&test_tokens::customer("7"), "MOB-1001", 1).await;
+        app.write(&test_tokens::customer("8"), "MOB-1001", 5).await;
+        let id = spam["id"].as_str().unwrap();
+        let admin = test_tokens::admin();
+
+        let hide_path = format!("/api/reviews/admin/reviews/{id}/hide");
+        let unhide_path = format!("/api/reviews/admin/reviews/{id}/unhide");
+
+        let (status, body) = app
+            .call(
+                "POST",
+                &hide_path,
+                Some(&admin),
+                Some(json!({"reason": "no"})),
+            )
+            .await;
+        assert_eq!(
+            (status, body["error"].as_str()),
+            (
+                StatusCode::BAD_REQUEST,
+                Some("reason must be 3 to 200 characters")
+            )
+        );
+
+        let (status, hidden) = app
+            .call(
+                "POST",
+                &hide_path,
+                Some(&admin),
+                Some(json!({"reason": "Spam link"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{hidden}");
+        assert_eq!(hidden["status"], "HIDDEN");
+        assert_eq!(hidden["hiddenReason"], "Spam link");
+        assert_eq!(hidden["hiddenBy"], "user1@example.com");
+
+        let (_, product) = app
+            .call("GET", "/api/reviews/products/MOB-1001", None, None)
+            .await;
+        assert_eq!(product["summary"]["count"], 1);
+        assert_eq!(product["summary"]["average"], 5.0);
+        assert_eq!(product["items"].as_array().unwrap().len(), 1);
+
+        // The author still sees it, with the reason.
+        let (_, mine) = app
+            .call(
+                "GET",
+                "/api/reviews/me/reviews",
+                Some(&test_tokens::customer("7")),
+                None,
+            )
+            .await;
+        assert_eq!(mine["items"][0]["status"], "HIDDEN");
+        assert_eq!(mine["items"][0]["hiddenReason"], "Spam link");
+
+        let (status, body) = app
+            .call(
+                "POST",
+                &hide_path,
+                Some(&admin),
+                Some(json!({"reason": "Again"})),
+            )
+            .await;
+        assert_eq!(
+            (status, body["error"].as_str()),
+            (StatusCode::CONFLICT, Some("This review is already hidden"))
+        );
+
+        let (status, shown) = app.call("POST", &unhide_path, Some(&admin), None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(shown["status"], "VISIBLE");
+        assert!(shown["hiddenReason"].is_null());
+        assert_eq!(
+            app.call("POST", &unhide_path, Some(&admin), None).await.0,
+            StatusCode::CONFLICT
+        );
+
+        let (_, product) = app
+            .call("GET", "/api/reviews/products/MOB-1001", None, None)
+            .await;
+        assert_eq!(product["summary"]["average"], 3.0);
+        assert_eq!(
+            app.call(
+                "POST",
+                "/api/reviews/admin/reviews/999/unhide",
+                Some(&admin),
+                None
+            )
+            .await
+            .0,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn staff_routes_need_an_admin_and_filters_are_checked() {
+        let store = FakeStore::with_purchase("7", "MOB-1001", 42);
+        store.add_purchase("7", "TV-2001", 43);
+        let app = test_app(store);
+        let customer = test_tokens::customer("7");
+        app.write(&customer, "MOB-1001", 5).await;
+        app.write(&customer, "TV-2001", 2).await;
+
+        assert_eq!(
+            app.call("GET", "/api/reviews/admin/reviews", None, None)
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+        let (status, body) = app
+            .call("GET", "/api/reviews/admin/reviews", Some(&customer), None)
+            .await;
+        assert_eq!(
+            (status, body["error"].as_str()),
+            (StatusCode::FORBIDDEN, Some("Admins only"))
+        );
+        assert_eq!(
+            app.call(
+                "POST",
+                "/api/reviews/admin/reviews/1/unhide",
+                Some(&customer),
+                None
+            )
+            .await
+            .0,
+            StatusCode::FORBIDDEN
+        );
+
+        let admin = test_tokens::admin();
+        let (_, all) = app
+            .call("GET", "/api/reviews/admin/reviews", Some(&admin), None)
+            .await;
+        assert_eq!(all["total"], 2);
+        assert_eq!(all["items"][0]["authorEmail"], "user7@example.com");
+
+        let (_, twos) = app
+            .call(
+                "GET",
+                "/api/reviews/admin/reviews?rating=2",
+                Some(&admin),
+                None,
+            )
+            .await;
+        assert_eq!(twos["total"], 1);
+        assert_eq!(twos["items"][0]["productId"], "TV-2001");
+
+        let (_, hidden) = app
+            .call(
+                "GET",
+                "/api/reviews/admin/reviews?status=hidden",
+                Some(&admin),
+                None,
+            )
+            .await;
+        assert_eq!(hidden["total"], 0);
+
+        assert_eq!(
+            app.call(
+                "GET",
+                "/api/reviews/admin/reviews?status=gone",
+                Some(&admin),
+                None
+            )
+            .await
+            .0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            app.call(
+                "GET",
+                "/api/reviews/admin/reviews?rating=9",
+                Some(&admin),
+                None
+            )
+            .await
+            .0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+
+    #[tokio::test]
+    async fn a_database_error_is_a_500_without_details() {
+        let app = test_app(FakeStore::default());
+        *app.store.down.lock().unwrap() = true;
+        let (status, body) = app
+            .call("GET", "/api/reviews/products/MOB-1001", None, None)
+            .await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(body["error"], "Something went wrong");
+    }
+
+    #[tokio::test]
+    async fn requests_are_counted_by_route_pattern() {
+        let app = test_app(FakeStore::default());
+        app.call("GET", "/api/reviews/products/MOB-1001", None, None)
+            .await;
+        app.call("GET", "/nowhere", None, None).await;
+        let response = app
+            .router
+            .clone()
+            .oneshot(Request::get("/metrics").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert!(
+            response.headers()["content-type"]
+                .to_str()
+                .unwrap()
+                .starts_with("text/plain")
+        );
+        let text = String::from_utf8(
+            axum::body::to_bytes(response.into_body(), 1 << 20)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(
+            text.contains(r#"route="/api/reviews/products/{product_id}""#),
+            "{text}"
+        );
+        assert!(text.contains(r#"route="unmatched""#));
+        assert!(text.contains(r#"service="reviews""#));
+    }
+}

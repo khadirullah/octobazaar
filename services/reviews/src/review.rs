@@ -365,3 +365,250 @@ pub fn next_status(current: Status, action: Moderation) -> Result<Status, &'stat
         (Status::Visible, Moderation::Unhide) => Err("This review is not hidden"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn input(value: Value) -> Result<ReviewInput, String> {
+        review_input(value.to_string().as_bytes())
+    }
+
+    #[test]
+    fn accepts_a_good_review_and_trims_it() {
+        let got = input(json!({"rating": 4, "title": "  Great   phone ", "text": "  Battery lasts\r\ntwo days.  "})).unwrap();
+        assert_eq!(
+            got,
+            ReviewInput {
+                rating: 4,
+                title: "Great phone".into(),
+                text: "Battery lasts\ntwo days.".into()
+            }
+        );
+    }
+
+    #[test]
+    fn rating_must_be_a_whole_number_from_1_to_5() {
+        for bad in [
+            json!(0),
+            json!(6),
+            json!(4.5),
+            json!("5"),
+            json!(null),
+            json!(-1),
+        ] {
+            let err =
+                input(json!({"rating": bad, "title": "Good one", "text": "Works well every day"}))
+                    .unwrap_err();
+            assert_eq!(
+                err, "rating must be a whole number from 1 to 5",
+                "for {bad}"
+            );
+        }
+        let err = input(json!({"title": "Good one", "text": "Works well every day"})).unwrap_err();
+        assert_eq!(err, "rating must be a whole number from 1 to 5");
+        assert_eq!(
+            input(json!({"rating": 1, "title": "Bad one", "text": "Broke on day two"}))
+                .unwrap()
+                .rating,
+            1
+        );
+    }
+
+    #[test]
+    fn title_and_text_have_length_limits() {
+        let ok_text = "Works well every day";
+        assert_eq!(
+            input(json!({"rating": 5, "title": "Ok", "text": ok_text})).unwrap_err(),
+            "title must be 3 to 80 characters"
+        );
+        assert!(input(json!({"rating": 5, "title": "a".repeat(80), "text": ok_text})).is_ok());
+        assert!(input(json!({"rating": 5, "title": "a".repeat(81), "text": ok_text})).is_err());
+        assert_eq!(
+            input(json!({"rating": 5, "title": "Good", "text": "Too short"})).unwrap_err(),
+            "text must be 10 to 1000 characters"
+        );
+        assert!(input(json!({"rating": 5, "title": "Good", "text": "a".repeat(1000)})).is_ok());
+        assert!(input(json!({"rating": 5, "title": "Good", "text": "a".repeat(1001)})).is_err());
+        // Spaces alone do not count.
+        assert!(input(json!({"rating": 5, "title": "     ", "text": ok_text})).is_err());
+    }
+
+    #[test]
+    fn counts_characters_not_bytes() {
+        // 80 rupee signs are 240 bytes but 80 characters.
+        assert!(
+            input(json!({"rating": 5, "title": "₹".repeat(80), "text": "é".repeat(10)})).is_ok()
+        );
+    }
+
+    #[test]
+    fn drops_control_characters_but_keeps_line_breaks() {
+        let got = input(
+            json!({"rating": 3, "title": "Fine\tTV", "text": "Line one\u{0007}\n\nLine two"}),
+        )
+        .unwrap();
+        assert_eq!(got.title, "Fine TV");
+        assert_eq!(got.text, "Line one\n\nLine two");
+    }
+
+    #[test]
+    fn body_must_be_a_json_object() {
+        assert!(
+            review_input(b"not json")
+                .unwrap_err()
+                .starts_with("Body must be JSON")
+        );
+        assert!(
+            review_input(b"[1, 2]")
+                .unwrap_err()
+                .starts_with("Body must be JSON")
+        );
+        assert!(
+            review_input(b"")
+                .unwrap_err()
+                .starts_with("Body must be JSON")
+        );
+    }
+
+    #[test]
+    fn hide_needs_a_reason() {
+        assert_eq!(
+            hide_reason(br#"{"reason": " Spam  link "}"#).unwrap(),
+            "Spam link"
+        );
+        assert_eq!(
+            hide_reason(br#"{"reason": "no"}"#).unwrap_err(),
+            "reason must be 3 to 200 characters"
+        );
+        assert!(hide_reason(br#"{}"#).is_err());
+    }
+
+    #[test]
+    fn product_ids_look_like_catalog_ids() {
+        assert!(check_product_id("MOB-1001").is_ok());
+        assert!(check_product_id("TV_2001").is_ok());
+        assert!(check_product_id("").is_err());
+        assert!(check_product_id("../etc").is_err());
+        assert!(check_product_id(&"A".repeat(41)).is_err());
+    }
+
+    #[test]
+    fn reads_a_list_of_ids_for_the_summary() {
+        assert_eq!(
+            product_ids("MOB-1001, TV-2001,MOB-1001,").unwrap(),
+            vec!["MOB-1001", "TV-2001"]
+        );
+        assert!(product_ids("").is_err());
+        assert!(product_ids("MOB-1001,bad id").is_err());
+        let many = (0..61)
+            .map(|n| format!("P-{n}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert_eq!(
+            product_ids(&many).unwrap_err(),
+            "ids can list at most 60 products"
+        );
+    }
+
+    #[test]
+    fn short_names_keep_privacy() {
+        assert_eq!(short_name("Demo Customer"), "Demo C.");
+        assert_eq!(short_name("  Guest  Middle  User "), "Guest U.");
+        assert_eq!(short_name("Demo"), "Demo");
+        assert_eq!(short_name("demo customer"), "demo C.");
+        assert_eq!(short_name("   "), "Customer");
+    }
+
+    #[test]
+    fn paging_falls_back_and_clamps() {
+        assert_eq!(
+            Paging::from_query(None, None, 10, 50),
+            Paging {
+                page: 1,
+                page_size: 10
+            }
+        );
+        assert_eq!(
+            Paging::from_query(Some("3"), Some("500"), 10, 50),
+            Paging {
+                page: 3,
+                page_size: 50
+            }
+        );
+        assert_eq!(
+            Paging::from_query(Some("-2"), Some("abc"), 10, 50),
+            Paging {
+                page: 1,
+                page_size: 10
+            }
+        );
+        let paging = Paging {
+            page: 3,
+            page_size: 10,
+        };
+        assert_eq!(paging.offset(), 20);
+        assert_eq!(paging.total_pages(0), 0);
+        assert_eq!(paging.total_pages(21), 3);
+    }
+
+    #[test]
+    fn hide_and_unhide_only_move_one_way_each() {
+        assert_eq!(
+            next_status(Status::Visible, Moderation::Hide),
+            Ok(Status::Hidden)
+        );
+        assert_eq!(
+            next_status(Status::Hidden, Moderation::Unhide),
+            Ok(Status::Visible)
+        );
+        assert_eq!(
+            next_status(Status::Hidden, Moderation::Hide),
+            Err("This review is already hidden")
+        );
+        assert_eq!(
+            next_status(Status::Visible, Moderation::Unhide),
+            Err("This review is not hidden")
+        );
+    }
+
+    #[test]
+    fn the_public_view_hides_who_wrote_it() {
+        let review = sample();
+        let public = serde_json::to_value(PublicReview::from(&review)).unwrap();
+        assert_eq!(public["id"], "12");
+        assert_eq!(public["authorName"], "Demo C.");
+        assert_eq!(public["text"], "Battery lasts two days");
+        assert_eq!(public["verifiedPurchase"], true);
+        assert!(public.get("userId").is_none());
+        assert!(public.get("authorEmail").is_none());
+        assert!(public["editedAt"].is_null());
+
+        let admin = serde_json::to_value(AdminReview::from(&review)).unwrap();
+        assert_eq!(admin["authorEmail"], "demo.customer@example.com");
+        assert_eq!(admin["orderId"], "42");
+        assert_eq!(admin["status"], "VISIBLE");
+    }
+
+    pub fn sample() -> Review {
+        Review {
+            id: 12,
+            product_id: "MOB-1001".into(),
+            product_name: "Zentro Nova 5G".into(),
+            user_id: "7".into(),
+            order_id: 42,
+            author_name: "Demo Customer".into(),
+            author_email: "demo.customer@example.com".into(),
+            rating: 5,
+            title: "Great phone".into(),
+            body: "Battery lasts two days".into(),
+            status: "VISIBLE".into(),
+            hidden_reason: None,
+            hidden_at: None,
+            hidden_by: None,
+            created_at: Utc::now(),
+            edited_at: None,
+        }
+    }
+}

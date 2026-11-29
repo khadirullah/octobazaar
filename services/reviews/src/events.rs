@@ -224,3 +224,196 @@ pub async fn handle_message<S: DeliveryStore>(
     };
     Ok(handled)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::collections::HashSet;
+    use std::sync::Mutex;
+
+    /// Keeps event ids like the processed_events table, and can pretend the database is down.
+    #[derive(Default)]
+    struct FakeStore {
+        seen: Mutex<HashSet<String>>,
+        deliveries: Mutex<Vec<Delivery>>,
+        down: bool,
+    }
+
+    impl DeliveryStore for FakeStore {
+        async fn record_delivery(&self, delivery: &Delivery) -> Result<bool, StoreError> {
+            if self.down {
+                return Err(StoreError::Database("connection refused".into()));
+            }
+            if !self.seen.lock().unwrap().insert(delivery.event_id.clone()) {
+                return Ok(false);
+            }
+            self.deliveries.lock().unwrap().push(delivery.clone());
+            Ok(true)
+        }
+    }
+
+    fn delivered(event_id: &str) -> Vec<u8> {
+        json!({
+            "eventId": event_id,
+            "type": "ORDER_DELIVERED",
+            "occurredAt": "2026-11-28T10:15:00Z",
+            "orderId": 42,
+            "data": {
+                "orderId": 42,
+                "userId": "7",
+                "status": "DELIVERED",
+                "items": [
+                    {"productId": "MOB-1001", "name": "Zentro Nova 5G", "quantity": 1, "unitPricePaise": 2499900},
+                    {"productId": "FAS-3001", "name": "Men Cotton Kurta", "quantity": 2, "unitPricePaise": 79900}
+                ]
+            }
+        })
+        .to_string()
+        .into_bytes()
+    }
+
+    fn now() -> DateTime<Utc> {
+        "2026-11-29T00:00:00Z".parse().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_delivery_records_every_product_for_the_user() {
+        let store = FakeStore::default();
+        let handled = handle_message(&store, &delivered("e-1"), now())
+            .await
+            .unwrap();
+        assert_eq!(handled.outcome, Outcome::Applied);
+        assert_eq!(handled.event_type, "ORDER_DELIVERED");
+        assert_eq!(handled.order_id, Some(42));
+
+        let deliveries = store.deliveries.lock().unwrap();
+        assert_eq!(deliveries.len(), 1);
+        let delivery = &deliveries[0];
+        assert_eq!(delivery.user_id, "7");
+        assert_eq!(delivery.order_id, 42);
+        assert_eq!(
+            delivery.delivered_at,
+            "2026-11-28T10:15:00Z".parse::<DateTime<Utc>>().unwrap()
+        );
+        let ids: Vec<_> = delivery
+            .items
+            .iter()
+            .map(|item| item.product_id.as_str())
+            .collect();
+        assert_eq!(ids, ["MOB-1001", "FAS-3001"]);
+        assert_eq!(delivery.items[0].name, "Zentro Nova 5G");
+    }
+
+    #[tokio::test]
+    async fn the_same_event_twice_is_skipped() {
+        let store = FakeStore::default();
+        assert_eq!(
+            handle_message(&store, &delivered("e-1"), now())
+                .await
+                .unwrap()
+                .outcome,
+            Outcome::Applied
+        );
+        assert_eq!(
+            handle_message(&store, &delivered("e-1"), now())
+                .await
+                .unwrap()
+                .outcome,
+            Outcome::Duplicate
+        );
+        assert_eq!(
+            handle_message(&store, &delivered("e-2"), now())
+                .await
+                .unwrap()
+                .outcome,
+            Outcome::Applied
+        );
+        assert_eq!(store.deliveries.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn other_order_events_are_ignored_without_touching_the_database() {
+        let store = FakeStore {
+            down: true,
+            ..Default::default()
+        };
+        let payload =
+            json!({"eventId": "e-3", "type": "ORDER_PAID", "orderId": 42, "data": {}}).to_string();
+        let handled = handle_message(&store, payload.as_bytes(), now())
+            .await
+            .unwrap();
+        assert_eq!(handled.outcome, Outcome::Ignored);
+        assert_eq!(handled.event_type, "ORDER_PAID");
+    }
+
+    #[tokio::test]
+    async fn messages_that_can_never_work_are_invalid() {
+        let store = FakeStore::default();
+        let not_json = handle_message(&store, b"hello", now()).await.unwrap();
+        assert_eq!(not_json.outcome, Outcome::Invalid);
+        assert_eq!(not_json.event_type, "unknown");
+
+        let no_id = json!({"type": "ORDER_DELIVERED", "data": {}}).to_string();
+        assert_eq!(
+            handle_message(&store, no_id.as_bytes(), now())
+                .await
+                .unwrap()
+                .outcome,
+            Outcome::Invalid
+        );
+
+        for data in [
+            json!({"orderId": 42, "items": [{"productId": "MOB-1001"}]}),
+            json!({"orderId": 42, "userId": "7", "items": []}),
+            json!({"orderId": 42, "userId": "7", "items": [{"name": "No id"}]}),
+            json!({"userId": "7", "items": [{"productId": "MOB-1001"}]}),
+        ] {
+            let payload =
+                json!({"eventId": "e-4", "type": "ORDER_DELIVERED", "data": data}).to_string();
+            let handled = handle_message(&store, payload.as_bytes(), now())
+                .await
+                .unwrap();
+            assert_eq!(handled.outcome, Outcome::Invalid, "for {data}");
+            assert!(handled.problem.is_some());
+        }
+        assert!(store.deliveries.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_database_error_is_returned_so_the_message_is_retried() {
+        let store = FakeStore {
+            down: true,
+            ..Default::default()
+        };
+        assert!(
+            handle_message(&store, &delivered("e-5"), now())
+                .await
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn ids_may_be_numbers_or_strings_and_repeated_products_count_once() {
+        let envelope = parse_envelope(
+            json!({
+                "eventId": "e-6", "type": "ORDER_DELIVERED", "orderId": "43",
+                "data": {"userId": 7, "items": [
+                    {"productId": "TV-2001", "name": "Vistara 43"},
+                    {"productId": "TV-2001", "name": "Vistara 43"},
+                    {"productId": "MOB-1002"}
+                ]}
+            })
+            .to_string()
+            .as_bytes(),
+        )
+        .unwrap();
+        let delivery = parse_delivery(&envelope, now()).unwrap();
+        assert_eq!(delivery.order_id, 43);
+        assert_eq!(delivery.user_id, "7");
+        assert_eq!(delivery.items.len(), 2);
+        // A missing name falls back to the id, and a missing time to now.
+        assert_eq!(delivery.items[1].name, "MOB-1002");
+        assert_eq!(delivery.delivered_at, now());
+    }
+}

@@ -105,3 +105,30 @@ impl Visit for FieldCollector {
             .insert(field.name().into(), format!("{value:?}").into());
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_line_has_the_shared_fields_first_then_the_event_fields() {
+        let time: DateTime<Utc> = "2026-11-29T10:15:00.123456Z".parse().unwrap();
+        let fields = json!({"message": "review created", "reviewId": 12, "productId": "MOB-1001"});
+        let line = json_line(Level::INFO, time, fields.as_object().unwrap().clone());
+        assert!(line.starts_with(r#"{"time":"2026-11-29T10:15:00.123Z","level":"info","service":"reviews","message":"review created""#), "{line}");
+
+        let parsed: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(parsed["reviewId"], 12);
+        assert_eq!(parsed["productId"], "MOB-1001");
+        assert!(!line.contains('\n'));
+    }
+
+    #[test]
+    fn levels_are_lower_case() {
+        let line = json_line(Level::WARN, Utc::now(), Map::new());
+        let parsed: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(parsed["level"], "warn");
+        assert_eq!(parsed["message"], "");
+    }
+}

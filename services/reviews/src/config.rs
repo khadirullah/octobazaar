@@ -71,3 +71,66 @@ fn log_level(text: Option<&str>) -> Level {
         _ => Level::INFO,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let map: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        move |name| map.get(name).cloned()
+    }
+
+    const SECRET: &str = "test-secret-that-is-at-least-32-characters";
+
+    #[test]
+    fn migrate_needs_only_the_database() {
+        let config = for_migrate(env_of(&[("DB_URL", "postgres://x")])).unwrap();
+        assert_eq!(config.database_url, "postgres://x");
+        assert!(for_migrate(env_of(&[])).is_err());
+    }
+
+    #[test]
+    fn server_reads_every_setting_with_defaults() {
+        let config = for_server(env_of(&[
+            ("DB_URL", "postgres://x"),
+            ("KAFKA_BROKERS", " a:9092 , b:9092 ,"),
+            ("JWT_SECRET", SECRET),
+        ]))
+        .unwrap();
+        assert_eq!(config.port, 8007);
+        assert_eq!(config.kafka_brokers, "a:9092,b:9092");
+        assert_eq!(config.log_level, Level::INFO);
+
+        let config = for_server(env_of(&[
+            ("DB_URL", "postgres://x"),
+            ("KAFKA_BROKERS", "k:9092"),
+            ("JWT_SECRET", SECRET),
+            ("PORT", "9000"),
+            ("LOG_LEVEL", "DEBUG"),
+        ]))
+        .unwrap();
+        assert_eq!(config.port, 9000);
+        assert_eq!(config.log_level, Level::DEBUG);
+    }
+
+    #[test]
+    fn server_refuses_a_short_secret_a_bad_port_or_no_brokers() {
+        let base = [("DB_URL", "postgres://x"), ("KAFKA_BROKERS", "k:9092")];
+        assert!(for_server(env_of(&[base[0], base[1], ("JWT_SECRET", "short")])).is_err());
+        assert!(
+            for_server(env_of(&[
+                base[0],
+                base[1],
+                ("JWT_SECRET", SECRET),
+                ("PORT", "web")
+            ]))
+            .is_err()
+        );
+        assert!(for_server(env_of(&[base[0], ("JWT_SECRET", SECRET)])).is_err());
+    }
+}
