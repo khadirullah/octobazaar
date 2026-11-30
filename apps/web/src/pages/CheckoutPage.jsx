@@ -174,11 +174,19 @@ export function CheckoutPage() {
     if (list.length === 0) setAddingAddress(true);
   }, []);
 
+  // Without the address list the page cannot show its form, so a failed first
+  // load gets its own message and a Try again button in place of the form.
+  const [addressLoadError, setAddressLoadError] = useState('');
+  const firstLoadAddresses = useCallback(() => {
+    setAddressLoadError('');
+    loadAddresses().catch((problem) => setAddressLoadError(`Your addresses could not load. ${problem.message}`));
+  }, [loadAddresses]);
+
   useEffect(() => {
     if (!user?.emailVerified) return;
     refresh();
-    loadAddresses().catch((problem) => setError(problem.message));
-  }, [user, refresh, loadAddresses]);
+    firstLoadAddresses();
+  }, [user, refresh, firstLoadAddresses]);
 
   // The bank code step is much shorter than the checkout form, but the page keeps
   // the scroll position of the form. On a phone that leaves its heading behind the
@@ -281,7 +289,10 @@ export function CheckoutPage() {
     }
   }
 
-  if (!addresses) return error ? <ErrorMessage message={error} /> : <Loading />;
+  if (!addresses) {
+    if (addressLoadError) return <LoadFailed title="Checkout" message={addressLoadError} onRetry={firstLoadAddresses} />;
+    return <Loading />;
+  }
 
   const shipping = shippingFor(cart.subtotalPaise);
   const total = cart.subtotalPaise + shipping;
