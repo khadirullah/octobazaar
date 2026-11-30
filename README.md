@@ -7,6 +7,8 @@ An online shop for mobiles, TVs and fashion, split into twelve services written 
 
 The repo holds the application code only. Building images, running the stack, Kubernetes, CI and AWS are left out on purpose, so they can be practised from scratch.
 
+![The shop's home page with the categories, star ratings and prices](docs/screenshots/shop-home.png)
+
 ## Services
 
 | Service | Language | Build tool | Data | Port | Job |
@@ -77,6 +79,14 @@ More detail:
 10. Download the PDF invoice of a paid order, and the credit note after a refund, from the order page or the account page.
 11. Ask support a question from the Help page, or from an order page with "Get help with this order". Follow the answers on the ticket page and by email, reply, and close the ticket. A reply within 14 days opens a closed ticket again.
 
+![A product page with its rating summary and reviews from verified buyers](docs/screenshots/product-page.png)
+
+![Checkout with a saved address, the card form and the test cards](docs/screenshots/checkout.png)
+
+![A delivered order with its timeline, invoice, reviews and the days left to return](docs/screenshots/order-page.png)
+
+![The home page and a shipped order on a phone](docs/screenshots/phone.png)
+
 ## What an admin can do
 
 1. Log in with a password and an email code, every time.
@@ -89,6 +99,10 @@ More detail:
 8. Read every review, filter by status or stars, hide one with a reason and show it again. A hidden review no longer counts in the product's rating.
 9. List every invoice and credit note, filter by kind, dates or order number, and download any PDF.
 10. Work the Support inbox, with counts per status and a filter by topic. Open a ticket to see the customer, the linked order and the thread, then reply, close or reopen it.
+
+![The admin dashboard with today's orders, orders by status and products running low](docs/screenshots/admin-dashboard.png)
+
+![An order in the admin panel with its delivery, customer and payment](docs/screenshots/admin-order.png)
 
 ## Test cards
 
@@ -177,6 +191,7 @@ docs/
   api.md
   events.md
   practice/         nineteen DevOps tasks and five optional ones
+  screenshots/      the pictures in this README
 scripts/
   smoke-test.sh
 ```
