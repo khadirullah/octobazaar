@@ -744,6 +744,8 @@ input[type='checkbox'] {
 
 .product-detail-info h1 {
   margin: 4px 0 8px;
+  /* A name with one very long word must wrap, or it pushes the page sideways. */
+  overflow-wrap: anywhere;
 }
 
 .product-detail-info .price {
