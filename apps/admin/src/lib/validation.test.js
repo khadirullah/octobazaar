@@ -35,6 +35,13 @@ describe('checkProductForm', () => {
     expect(checkProductForm({ ...goodForm, price: '1' }, { isNew: true }).price).toBeUndefined();
   });
 
+  it('says where commas go when one is in the wrong place', () => {
+    const message = 'Put commas only between digit groups, such as 1,00,000. For paise use a dot, such as 1.50';
+    expect(checkProductForm({ ...goodForm, price: '1,00' }, { isNew: true }).price).toBe(message);
+    expect(checkProductForm({ ...goodForm, mrp: '2,00' }, { isNew: true }).mrp).toBe(message);
+    expect(checkProductForm({ ...goodForm, price: '24,999' }, { isNew: true }).price).toBeUndefined();
+  });
+
   it('needs whole-number stock', () => {
     expect(checkProductForm({ ...goodForm, stock: '2.5' }, { isNew: true }).stock).toBeTruthy();
     expect(checkProductForm({ ...goodForm, stock: '-1' }, { isNew: true }).stock).toBeTruthy();

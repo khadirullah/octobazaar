@@ -4,6 +4,11 @@ import { rupeesToPaise } from './money.js';
 // product away, and the shop would show it as 100% off.
 export const MIN_PRICE_PAISE = 100;
 
+// A comma in the wrong place, such as "1,00", gets its own message, so staff
+// know the comma is the problem and how to write paise instead.
+const BAD_COMMA = 'Put commas only between digit groups, such as 1,00,000. For paise use a dot, such as 1.50';
+const hasComma = (text) => String(text).includes(',');
+
 // Checks the product form before it is sent. The catalog service checks
 // everything again. Returns one message per field that has a problem.
 export function checkProductForm(form, { isNew }) {
@@ -21,9 +26,9 @@ export function checkProductForm(form, { isNew }) {
 
   const price = rupeesToPaise(form.price);
   const mrp = rupeesToPaise(form.mrp);
-  if (price === null) errors.price = 'Enter a price such as 24999 or 24999.50';
+  if (price === null) errors.price = hasComma(form.price) ? BAD_COMMA : 'Enter a price such as 24999 or 24999.50';
   else if (price < MIN_PRICE_PAISE) errors.price = 'Price must be at least ₹1';
-  if (mrp === null) errors.mrp = 'Enter an MRP such as 29999';
+  if (mrp === null) errors.mrp = hasComma(form.mrp) ? BAD_COMMA : 'Enter an MRP such as 29999';
   if (price !== null && mrp !== null && price > mrp) {
     errors.price = 'Price cannot be more than the MRP';
   }

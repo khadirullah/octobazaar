@@ -14,16 +14,19 @@ export function formatRupees(paise) {
   return rupees.format(paise / 100);
 }
 
-// Turns what staff type in a price box, such as "24999" or "24,999.50",
-// into paise. Works on the text, not on floats, so 0.29 never becomes 28 paise.
+// Turns what staff type in a price box, such as "24999", "1,00,000" or
+// "24,999.50", into paise. Works on the text, not on floats, so 0.29 never
+// becomes 28 paise. Commas must follow Indian digit grouping: three digits at
+// the end, then pairs. "1,00" is refused, because it may mean ₹1 written with a
+// decimal comma, and reading it as ₹100 would save the wrong price.
 // Returns null when the text is not a price.
 export function rupeesToPaise(text) {
-  const cleaned = String(text).replace(/[,₹\s]/g, '');
-  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(cleaned);
+  const cleaned = String(text).replace(/[₹\s]/g, '');
+  const match = /^(\d+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.(\d{1,2}))?$/.exec(cleaned);
   if (!match) {
     return null;
   }
-  const whole = Number(match[1]);
+  const whole = Number(match[1].replace(/,/g, ''));
   const fraction = Number((match[2] || '').padEnd(2, '0'));
   return whole * 100 + fraction;
 }

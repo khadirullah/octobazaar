@@ -25,6 +25,20 @@ describe('rupeesToPaise', () => {
     expect(rupeesToPaise('12.345')).toBeNull();
     expect(rupeesToPaise('abc')).toBeNull();
   });
+
+  it('reads commas in Indian digit grouping', () => {
+    expect(rupeesToPaise('1,000')).toBe(100000);
+    expect(rupeesToPaise('1,00,000')).toBe(10000000);
+    expect(rupeesToPaise('12,34,567.89')).toBe(123456789);
+  });
+
+  it('refuses a comma in any other place, so "1,00" is never saved as ₹100', () => {
+    expect(rupeesToPaise('1,00')).toBeNull();
+    expect(rupeesToPaise('1,5')).toBeNull();
+    expect(rupeesToPaise('100,000')).toBeNull();
+    expect(rupeesToPaise(',999')).toBeNull();
+    expect(rupeesToPaise('1,000,')).toBeNull();
+  });
 });
 
 describe('paiseToRupeesText', () => {
