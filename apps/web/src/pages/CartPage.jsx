@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { EmptyState, ErrorMessage, LoadFailed } from '../components/common.jsx';
+import { EmptyState, ErrorMessage, LoadFailed, Loading } from '../components/common.jsx';
 import { useAuth } from '../lib/auth.jsx';
 import { useCart } from '../lib/cart.jsx';
 import { FREE_SHIPPING_FROM_PAISE, formatRupees, shippingFor } from '../lib/money.js';
@@ -74,7 +74,7 @@ function CartLine({ item, onChange, onRemove, busy }) {
 
 export function CartPage() {
   const { user } = useAuth();
-  const { cart, loadError, refresh, setQuantity, remove } = useCart();
+  const { cart, loaded, loadError, refresh, setQuantity, remove } = useCart();
   const navigate = useNavigate();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -106,6 +106,8 @@ export function CartPage() {
     lastSave.current = lastSave.current.then(() => run(action));
     return lastSave.current;
   }
+
+  if (!loaded) return <Loading text="Loading your cart…" />;
 
   if (cart.items.length === 0) {
     // With no cart loaded, nothing says the cart is empty. It is only out of reach.

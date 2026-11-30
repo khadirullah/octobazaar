@@ -11,6 +11,11 @@ export function CartProvider({ children }) {
   const { user } = useAuth();
   const [cart, setCart] = useState(EMPTY_CART);
   const [loadError, setLoadError] = useState('');
+  // The shopper whose cart has come back from the server, or failed to. Until it
+  // matches the shopper now logged in, the empty cart above is only a placeholder,
+  // and a page must not tell the shopper the cart is empty.
+  const [loadedFor, setLoadedFor] = useState(null);
+  const loaded = !user || loadedFor === user;
 
   const refresh = useCallback(async () => {
     if (!user) {
@@ -25,6 +30,8 @@ export function CartProvider({ children }) {
     } catch (error) {
       setLoadError(error.message);
       return null;
+    } finally {
+      setLoadedFor(user);
     }
   }, [user]);
 
@@ -72,8 +79,8 @@ export function CartProvider({ children }) {
   );
 
   const value = useMemo(
-    () => ({ cart, loadError, refresh, refreshWhenPaymentSettles, setQuantity, remove, quantityOf }),
-    [cart, loadError, refresh, refreshWhenPaymentSettles, setQuantity, remove, quantityOf],
+    () => ({ cart, loaded, loadError, refresh, refreshWhenPaymentSettles, setQuantity, remove, quantityOf }),
+    [cart, loaded, loadError, refresh, refreshWhenPaymentSettles, setQuantity, remove, quantityOf],
   );
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }

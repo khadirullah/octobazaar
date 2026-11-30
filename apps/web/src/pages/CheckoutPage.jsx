@@ -149,7 +149,7 @@ function CardForm({ card, onChange, errors }) {
 
 export function CheckoutPage() {
   const { user } = useAuth();
-  const { cart, loadError, refresh } = useCart();
+  const { cart, loaded, loadError, refresh } = useCart();
   const navigate = useNavigate();
 
   const [addresses, setAddresses] = useState(null);
@@ -190,6 +190,8 @@ export function CheckoutPage() {
 
   if (!user) return <Navigate to="/login?next=/checkout" replace />;
   if (!user.emailVerified) return <Navigate to="/verify-email?next=/checkout" replace />;
+
+  if (!loaded) return <Loading text="Loading your cart…" />;
 
   if (cart.items.length === 0) {
     if (loadError) return <LoadFailed title="Checkout" message={loadError} onRetry={refresh} />;
