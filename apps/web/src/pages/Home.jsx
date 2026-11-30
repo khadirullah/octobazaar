@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router';
 import { EmptyState, ErrorMessage, Loading, Pagination } from '../components/common.jsx';
 import { ProductCard } from '../components/ProductCard.jsx';
 import { api } from '../lib/api.js';
+import { readPage } from '../lib/navigation.js';
 import { summariesById } from '../lib/reviews.js';
 
 const SORT_OPTIONS = [
@@ -16,7 +17,7 @@ export function Home() {
   const category = searchParams.get('category') || '';
   const query = searchParams.get('q') || '';
   const sort = searchParams.get('sort') || 'newest';
-  const page = Number(searchParams.get('page')) || 1;
+  const page = readPage(searchParams);
 
   const [categories, setCategories] = useState([]);
   const [result, setResult] = useState(null);
